@@ -187,7 +187,7 @@ describe('POST /api/clientes/delete — exclusão segura de contato', () => {
   });
 
   it('recusa definitiva do Bling: o local permanece', async () => {
-    const t = montar({ clientes: [semHistorico('5550001')], exclusoes: [{ _tag: 'RemotoRecusou', status: 400 }] });
+    const t = montar({ clientes: [semHistorico('5550001')], exclusoes: [{ _tag: 'RemotoRecusou', status: 405 }] });
 
     const resposta = await t.chamar({ id: CLIENTE });
 
@@ -195,6 +195,37 @@ describe('POST /api/clientes/delete — exclusão segura de contato', () => {
     expect(await corpo(resposta)).toEqual({ resultado: 'ProviderRefused', motivo: 'recusado_pelo_bling' });
     expect(t.excluir).not.toHaveBeenCalled();
     expect(t.linhas.has(CLIENTE)).toBe(true);
+  });
+
+  /**
+   * Regressão (26/11/2026): contatos usados em vendas de teste. As vendas já
+   * tinham saído do ORBITA, então a pré-checagem passava, e o Bling recusava o
+   * `DELETE /contatos/{id}`. A rota achatava toda recusa em
+   * `recusado_pelo_bling` e a tela dizia só "O Bling recusou a remoção", sem
+   * motivo nem caminho. O status que chega até aqui distingue a recusa por
+   * vínculo da recusa por permissão.
+   */
+  describe('o motivo da recusa do Bling chega à tela', () => {
+    it.each([400, 409, 422])('DELETE recusado com %i: contato com vínculos no Bling, local intacto', async (status) => {
+      const t = montar({ clientes: [semHistorico('5550001')], exclusoes: [{ _tag: 'RemotoRecusou', status }] });
+
+      const resposta = await t.chamar({ id: CLIENTE });
+
+      expect(resposta.status).toBe(502);
+      expect(await corpo(resposta)).toEqual({ resultado: 'ProviderRefused', motivo: 'contato_com_vinculos_no_bling' });
+      expect(t.remoto).toEqual(['GET 5550001', 'DELETE 5550001']);
+      expect(t.excluir).not.toHaveBeenCalled();
+      expect(t.linhas.has(CLIENTE)).toBe(true);
+    });
+
+    it.each([401, 403])('DELETE recusado com %i: sem permissão no Bling, local intacto', async (status) => {
+      const t = montar({ clientes: [semHistorico('5550001')], exclusoes: [{ _tag: 'RemotoRecusou', status }] });
+
+      const resposta = await t.chamar({ id: CLIENTE });
+
+      expect(await corpo(resposta)).toEqual({ resultado: 'ProviderRefused', motivo: 'sem_permissao_no_bling' });
+      expect(t.excluir).not.toHaveBeenCalled();
+    });
   });
 
   it('429 esgotado: não processado, o local permanece', async () => {
@@ -269,7 +300,8 @@ describe('POST /api/clientes/delete — exclusão segura de contato', () => {
     });
 
     it.each<[LeituraRemota<ContatoRemoto>, string]>([
-      [{ _tag: 'RemotoRecusou', status: 403 }, 'recusado_pelo_bling'],
+      [{ _tag: 'RemotoRecusou', status: 403 }, 'sem_permissao_no_bling'],
+      [{ _tag: 'RemotoRecusou', status: 400 }, 'recusado_pelo_bling'],
       [{ _tag: 'RemotoLimitado' }, 'limite_de_requisicoes'],
     ])('leitura %j: ProviderRefused sem inventar ausência e sem DELETE', async (leitura, motivo) => {
       const t = montar({ clientes: [semHistorico('5550001')], leituras: [leitura] });

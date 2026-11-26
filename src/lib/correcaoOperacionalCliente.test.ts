@@ -32,6 +32,21 @@ describe('executarCorrecao', () => {
     expect(mensagemDaCorrecao(desfecho)).toContain('Nada foi alterado no ORBITA nem no Bling');
   });
 
+  it('recusa do Bling por vínculo chega à tela com o motivo e o caminho', async () => {
+    const buscar = vi.fn(async () => resposta(502, { resultado: 'ProviderRefused', motivo: 'contato_com_vinculos_no_bling' }));
+    const desfecho = await executarCorrecao(buscar, '/x');
+    expect(desfecho).toEqual({ resultado: 'ProviderRefused', motivo: 'contato_com_vinculos_no_bling' });
+    const frase = mensagemDaCorrecao(desfecho);
+    expect(frase).toContain('vendas, notas fiscais ou contas vinculadas no Bling');
+    expect(frase).toContain('inative o contato no Bling');
+    expect(frase).toContain('Nada foi alterado no ORBITA');
+  });
+
+  it('recusa do Bling por permissão aponta para a conexão', async () => {
+    const buscar = vi.fn(async () => resposta(502, { resultado: 'ProviderRefused', motivo: 'sem_permissao_no_bling' }));
+    expect(mensagemDaCorrecao(await executarCorrecao(buscar, '/x'))).toContain('Integrações');
+  });
+
   it('403 da autorização vira SemPermissao', async () => {
     const buscar = vi.fn(async () => resposta(403, { success: false, error: 'Acesso negado' }));
     expect(await executarCorrecao(buscar, '/x')).toEqual({ resultado: 'SemPermissao' });

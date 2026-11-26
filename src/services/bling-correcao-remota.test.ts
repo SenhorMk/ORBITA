@@ -70,6 +70,41 @@ describe('contato por id', () => {
     expect(JSON.stringify(resultado)).not.toContain('segredo');
   });
 
+  it('recusa do DELETE deixa no log o tipo e os códigos do Bling, nunca o texto dele', async () => {
+    // Regressão (26/11/2026): a recusa era descartada sem log, e o motivo do
+    // Bling ficava invisível para quem investigava.
+    const avisos: string[] = [];
+    const espia = vi.spyOn(console, 'warn').mockImplementation((linha: unknown) => { avisos.push(String(linha)); });
+    fake.programar({
+      status: 400,
+      body: JSON.stringify({
+        error: {
+          type: 'VALIDATION_ERROR',
+          message: 'Contato Maria Silva não pode ser excluído',
+          description: 'maria@exemplo.com possui vendas',
+          fields: [{ code: 54, msg: 'Maria Silva tem pedidos', element: 'contato' }],
+        },
+      }),
+    });
+
+    try {
+      expect(await adapter().excluirContato('5550001')).toEqual({ _tag: 'RemotoRecusou', status: 400 });
+    } finally {
+      espia.mockRestore();
+    }
+
+    const linha = avisos.find((a) => a.includes('bling.contato.excluir'));
+    expect(linha).toBeDefined();
+    expect(JSON.parse(linha!)).toMatchObject({
+      level: 'warn',
+      subsystem: 'provider',
+      status: 400,
+      tipo: 'VALIDATION_ERROR',
+      campos: [{ codigo: 54, elemento: 'contato' }],
+    });
+    expect(linha).not.toMatch(/Maria|maria@|pedidos|vendas/u);
+  });
+
   it('5xx no DELETE é indeterminado — pode ter tido efeito', async () => {
     fake.programar({ status: 503, body: 'indisponível' });
     expect(await adapter().excluirContato('5550001')).toEqual({ _tag: 'RemotoIndeterminado', causa: 'erro_do_servidor' });
