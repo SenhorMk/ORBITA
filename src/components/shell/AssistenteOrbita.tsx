@@ -296,7 +296,8 @@ export function AssistenteOrbita({ organizacaoId, fetchWithAuth }: Props) {
       {aberto && (
         <aside id={regiaoId} aria-label="Assistente ORBITA"
           className="fixed inset-x-3 bottom-3 z-[70] flex max-h-[min(78dvh,46rem)] flex-col gap-3 rounded-2xl border p-3 text-sm shadow-xl sm:left-auto sm:right-5 sm:w-[min(28rem,calc(100vw-2rem))]"
-          style={{ background: 'var(--modal)', borderColor: 'var(--line)', color: 'var(--txt)' }}>
+          // Mesmo vidro dos modais: sem o desfoque, o gráfico de trás aparecia através do painel.
+          style={{ background: 'var(--modal)', borderColor: 'var(--line)', color: 'var(--txt)', backdropFilter: 'blur(var(--blur-modal)) saturate(1.4)', WebkitBackdropFilter: 'blur(var(--blur-modal)) saturate(1.4)' }}>
           <header className="flex items-center justify-between gap-2 border-b pb-3" style={{ borderColor: 'var(--line)' }}>
             <div className="flex items-center gap-2">
               <Avatar />

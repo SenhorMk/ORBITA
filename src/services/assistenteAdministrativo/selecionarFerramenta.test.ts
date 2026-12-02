@@ -1,5 +1,7 @@
 import { afterEach, describe, expect, it, vi } from 'vitest';
-import { aplicarTravaDeEstoqueRelativo, selecionarFerramenta } from './selecionarFerramenta';
+import { APICallError } from 'ai';
+import { z } from 'zod';
+import { aplicarTravaDeEstoqueRelativo, selecionarFerramenta, tipoDaFalha } from './selecionarFerramenta';
 
 afterEach(() => {
   vi.unstubAllEnvs();
@@ -141,5 +143,16 @@ describe('trava de estoque relativo', () => {
     const nome = { ...editar, campo: 'nome', valor: 'Mais 3 sabores' } as const;
     expect(aplicarTravaDeEstoqueRelativo(nome, 'Mude o nome para Mais 3 sabores')).toEqual(nome);
     expect(aplicarTravaDeEstoqueRelativo({ acao: 'estoque_baixo', limite: 5 }, 'estoque baixo, aumente o limite')).toEqual({ acao: 'estoque_baixo', limite: 5 });
+  });
+});
+
+describe('tipo da falha (log de diagnóstico, só valores fechados)', () => {
+  it('classifica HTTP do provedor, validação, tempo e causa encadeada, sem a mensagem', () => {
+    const http = new APICallError({ message: 'segredo do provedor', url: 'https://x', requestBodyValues: {}, statusCode: 400 });
+    expect(tipoDaFalha(http)).toEqual({ tipo: 'http', status: 400 });
+    expect(tipoDaFalha(z.string().safeParse(1).error)).toEqual({ tipo: 'validacao' });
+    expect(tipoDaFalha(Object.assign(new Error('x'), { name: 'TimeoutError' }))).toEqual({ tipo: 'tempo' });
+    expect(tipoDaFalha(new Error('embrulho', { cause: http }))).toEqual({ tipo: 'http', status: 400 });
+    expect(tipoDaFalha(new Error('qualquer coisa'))).toEqual({ tipo: 'outro' });
   });
 });

@@ -8,7 +8,7 @@ vi.mock('@/lib/requestOrganizationContext', () => ({ resolveVerifiedOrganization
 vi.mock('@/lib/verifiedOrganizationScope', () => ({ escopoTemCapacidade: mocks.capacidade }));
 vi.mock('@/lib/supabaseServer', () => ({ supabaseServer: {} }));
 vi.mock('@/lib/rateLimitStore', () => ({ createSupabaseRateLimitStore: () => ({ consume: mocks.limite }) }));
-vi.mock('@/services/assistenteAdministrativo/selecionarFerramenta', () => ({ selecionarFerramenta: mocks.selecionar, limiteDoProvedor: (e: unknown) => e instanceof Error && e.message === '429' }));
+vi.mock('@/services/assistenteAdministrativo/selecionarFerramenta', () => ({ selecionarFerramenta: mocks.selecionar, limiteDoProvedor: (e: unknown) => e instanceof Error && e.message === '429', tipoDaFalha: () => ({ tipo: 'outro' }) }));
 vi.mock('@/lib/observability/falhaInterna', () => ({ registrarFalhaInterna: mocks.falha }));
 vi.mock('@/services/assistenteAdministrativo/consultarAssistenteOrbita', () => ({ consultarAssistente: mocks.consultar }));
 vi.mock('@/repositories/leiturasDoAssistenteOrbita', () => ({ leiturasDoAssistente: mocks.consultaLocal, IntervaloComMuitosRegistros: class extends Error {} }));
