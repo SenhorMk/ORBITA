@@ -2,7 +2,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 const mocks = vi.hoisted(() => ({
   scope: vi.fn(), capacidade: vi.fn(), selecionar: vi.fn(), consultar: vi.fn(),
-  limite: vi.fn(), consultaLocal: vi.fn(),
+  limite: vi.fn(), consultaLocal: vi.fn(), agente: vi.fn(),
 }));
 vi.mock('@/lib/requestOrganizationContext', () => ({ resolveVerifiedOrganizationScope: mocks.scope }));
 vi.mock('@/lib/verifiedOrganizationScope', () => ({ escopoTemCapacidade: mocks.capacidade }));
@@ -11,7 +11,8 @@ vi.mock('@/lib/rateLimitStore', () => ({ createSupabaseRateLimitStore: () => ({ 
 vi.mock('@/services/assistenteAdministrativo/selecionarFerramenta', () => ({ selecionarFerramenta: mocks.selecionar }));
 vi.mock('@/services/assistenteAdministrativo/consultarAssistenteOrbita', () => ({ consultarAssistente: mocks.consultar }));
 vi.mock('@/repositories/leiturasDoAssistenteOrbita', () => ({ leiturasDoAssistente: mocks.consultaLocal }));
-vi.mock('@/services/bling', () => ({ bling: {} }));
+vi.mock('@/services/bling', () => ({ bling: { forVerifiedOrganization: () => ({}) } }));
+vi.mock('@/services/assistenteAdministrativo/agente/agenteDoAssistente', () => ({ executarAgente: mocks.agente }));
 
 import { POST } from './route';
 
@@ -32,12 +33,31 @@ describe('autorização e limites do Assistente ORBITA', () => {
     mocks.limite.mockResolvedValue({ _tag: 'RateLimitRecorded', allowed: true, count: 1, resetAt: Date.now() + 30_000 });
     mocks.selecionar.mockResolvedValue({ acao: 'consultar_estoque', referencia: 'X' });
     mocks.consultar.mockResolvedValue({ mensagem: 'Saldo local' });
+    mocks.agente.mockResolvedValue(null);
   });
   afterEach(() => vi.unstubAllEnvs());
 
   it('usa exclusivamente o tenant da sessão verificada nas leituras', async () => {
     expect((await POST(req())).status).toBe(200);
     expect(mocks.consultaLocal).toHaveBeenCalledWith(expect.anything(), scope, expect.any(AbortSignal));
+  });
+
+  it('a decisão do agente dispensa o seletor e o que ele leu entra como contexto verificado', async () => {
+    mocks.agente.mockResolvedValue({ ferramenta: { acao: 'consultar_pedido', referencia: '34', por: 'numero' }, contextoVerificado: ['34', 'Wagner Cookies'] });
+    expect((await POST(req(orgA, 'Qual o pedido do Wagner?'))).status).toBe(200);
+    expect(mocks.selecionar).not.toHaveBeenCalled();
+    expect(mocks.consultar).toHaveBeenCalledWith({ acao: 'consultar_pedido', referencia: '34', por: 'numero' }, 'Qual o pedido do Wagner?',
+      expect.any(String), expect.anything(), ['Dados verificados pelo ORBITA: 34 | Wagner Cookies']);
+  });
+
+  it('agente com falha cai no seletor de uma etapa; desligado, nem é chamado', async () => {
+    mocks.agente.mockRejectedValue(new Error('groq fora'));
+    expect((await POST(req())).status).toBe(200);
+    expect(mocks.selecionar).toHaveBeenCalledTimes(1);
+    mocks.agente.mockClear();
+    vi.stubEnv('ORBITA_ASSISTENTE_AGENTE_ENABLED', 'false');
+    expect((await POST(req())).status).toBe(200);
+    expect(mocks.agente).not.toHaveBeenCalled();
   });
 
   it('recusa tenant divergente, sessão sem capacidade e limite atingido sem chamar Groq', async () => {
