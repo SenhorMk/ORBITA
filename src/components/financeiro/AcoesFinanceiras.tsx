@@ -4,10 +4,10 @@ import { AlertTriangle, Plus, RefreshCw } from 'lucide-react';
 import { HelpContext } from '@/components/help/HelpContext';
 
 /**
- * As duas ações do Financeiro: sincronizar e lançar uma saída.
+ * As duas ações do Financeiro: sincronizar e registrar uma saída (despesa).
  *
- * São as mesmas de antes, com os mesmos rótulos e o mesmo estado de
- * `syncing`. O que mudou é a forma: chip do Design System, acento lime na
+ * "Registrar Saída" é maior que "Sincronizar": é a ação principal da aba.
+ * O estado de `syncing` é o mesmo de antes. O que mudou é a forma: chip do Design System, acento lime na
  * primária, sem degradê.
  */
 export function AcoesFinanceiras({
@@ -28,11 +28,11 @@ export function AcoesFinanceiras({
       <button
         type="button"
         onClick={onNovaDespesa}
-        className="orbita-chip cursor-pointer"
-        style={{ background: 'var(--accent)', borderColor: 'var(--accent)', color: 'var(--accent-fg)' }}
+        className="orbita-chip cursor-pointer font-semibold"
+        style={{ background: 'var(--accent)', borderColor: 'var(--accent)', color: 'var(--accent-fg)', padding: '10px 18px', fontSize: 14 }}
       >
-        <Plus className="w-4 h-4" />
-        Nova Despesa
+        <Plus className="w-[18px] h-[18px]" />
+        Registrar Saída
       </button>
     </div>
   );

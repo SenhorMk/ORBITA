@@ -1,5 +1,7 @@
 # Demonstração de baixa de estoque pelo assistente
 
+> **02/12/2026:** o botão "Assistente de estoque" saiu da tela de Estoque. Este roteiro de demonstração não tem mais entrada pela interface; a rota `/api/assistente/estoque` continua no código. Para estoque no dia a dia, use o **Assistente ORBITA**.
+
 ## Roteiro no laboratório
 
 1. Entre no ORBITA como proprietário ou administrador da **Loja Demonstração**, em um banco isolado. Se a inicialização oferecer modo offline, use **Ignorar (Modo Offline)**.

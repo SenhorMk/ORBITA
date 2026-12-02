@@ -6,6 +6,7 @@ import type { Categoria, Cliente, Produto } from '@/types';
 import type { PedidoEnriquecido } from '@/repositories/pedidoRepository';
 import { fetchWithAuth } from '@/lib/fetchWithAuth';
 import { descreverErro } from '@/lib/erroLegivel';
+import { useAoAlterarDados } from '@/lib/dadosAlterados';
 
 /** O que `GET /api/dashboard` devolve. O contrato não mudou. */
 export interface DadosDoPainel {
@@ -100,6 +101,9 @@ export function useLeituraDoPainel(escopo: string | null) {
     await lerNoEscopo(escopo);
   }, [escopo, lerNoEscopo]);
 
+  // Uma ação confirmada pelo assistente mudou pedidos, produtos ou contatos: relê agora, sem F5.
+  useAoAlterarDados('painel', useCallback(() => { void recarregar(); }, [recarregar]));
+
   useEffect(() => {
     escopoAtualRef.current = escopo;
     if (escopo === null) return;
@@ -111,7 +115,10 @@ export function useLeituraDoPainel(escopo: string | null) {
     const intervalo = setInterval(() => {
       void lerNoEscopo(escopo);
     }, INTERVALO_DE_ATUALIZACAO_MS);
-    return () => clearInterval(intervalo);
+    // Voltar para a aba (depois de mexer no Bling, por exemplo) relê na hora, sem esperar o intervalo.
+    const aoVoltar = () => { if (document.visibilityState === 'visible') void lerNoEscopo(escopo); };
+    document.addEventListener('visibilitychange', aoVoltar);
+    return () => { clearInterval(intervalo); document.removeEventListener('visibilitychange', aoVoltar); };
   }, [escopo, lerNoEscopo]);
 
   const valeAgora = escopo !== null && leitura !== null && leitura.escopo === escopo;
