@@ -60,6 +60,15 @@ describe('HistoricoDeAtividades', () => {
     expect(fetchWithAuth).toHaveBeenCalledWith('/api/auditoria?limit=20&offset=0', expect.anything());
   });
 
+  it('mostra o resumo do que foi feito fora dos detalhes técnicos', async () => {
+    const resumo = 'Estoque de Tepi de Bambu (HX-TEPI-01): alteração aplicada no Bling.';
+    const fetchWithAuth = vi.fn(async () => pagina([atividade({ acao: 'catalog.assistant_product_edit', viaAssistente: true, resumo })]));
+    const dialogo = await abrir(fetchWithAuth);
+    const linha = await within(dialogo).findByText(resumo);
+    expect(linha.closest('details')).toBeNull();
+    expect(within(dialogo).getByText('Detalhes técnicos')).toBeInTheDocument();
+  });
+
   it('quem saiu da organização continua identificado', async () => {
     const fetchWithAuth = vi.fn(async () => pagina([
       atividade({ autor: { tipo: 'pessoa', userId: MARIA, papel: null, nome_exibicao: null, origem_do_nome: 'ausente' } }),

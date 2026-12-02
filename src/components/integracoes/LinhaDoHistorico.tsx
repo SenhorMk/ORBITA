@@ -80,9 +80,10 @@ export function LinhaDoHistorico({ atividade }: { readonly atividade: Atividade 
             {horaDaAtividade(atividade.createdAt)}
           </time>
         </div>
+        {atividade.resumo && <p className="m-0 text-sm" style={{ color: 'var(--txt)' }}>{atividade.resumo}</p>}
         <div className="text-xs"><QuemFez autor={autor} viaAssistente={atividade.viaAssistente} /></div>
         <details className="text-xs">
-          <summary className="cursor-pointer w-fit" style={{ color: 'var(--txt3)' }}>Detalhes</summary>
+          <summary className="cursor-pointer w-fit" style={{ color: 'var(--txt3)' }}>Detalhes técnicos</summary>
           <dl className="grid m-0" style={{ gridTemplateColumns: 'max-content 1fr', gap: '4px 12px', marginTop: 8, font: MONO }}>
             <Detalhe rotulo="O que houve">{atividade.descricao}</Detalhe>
             <Detalhe rotulo="Quando">{dataEHoraDaAtividade(atividade.createdAt)}</Detalhe>
