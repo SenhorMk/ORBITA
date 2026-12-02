@@ -13,6 +13,12 @@ const p = (n: number, status = 'Pendente'): PedidoLocal => ({
   id: '11111111-1111-4111-8111-' + String(n).padStart(12, '0'), numero: String(n), status, total: 70, data: '2026-12-01',
 });
 const AGORA = Date.parse('2026-12-02T12:00:00Z');
+const naoUsada = async (): Promise<never> => { throw new Error('não usada neste teste'); };
+const portasComplementaresVazias = {
+  produtosAtivos: naoUsada, obrigatoriosDoBling: naoUsada, contatos: naoUsada, pedidosParaNfe: naoUsada,
+  hoje: () => '2026-12-02', novaChave: () => '00000000-0000-4000-8000-000000000000',
+  salvarProduto: naoUsada, arquivarProduto: naoUsada, emitirNfe: naoUsada, excluirContato: naoUsada, lancarDespesa: naoUsada,
+};
 
 function ambiente(pedidos: PedidoLocal[] = [p(101), p(102), p(103, 'Atendido')]) {
   const status = new Map(pedidos.map(x => [x.id, x.status]));
@@ -31,6 +37,7 @@ function ambiente(pedidos: PedidoLocal[] = [p(101), p(102), p(103, 'Atendido')])
     },
     criarContato: async dados => { chamadas.push({ rota: 'cliente', corpo: dados }); return respostaDaRota; },
     agora: () => AGORA,
+    ...portasComplementaresVazias,
   };
   return { portas, chamadas, status, acoes: criarAcoesDoPainel(portas), definirResposta: (r: typeof respostaDaRota) => { respostaDaRota = r; } };
 }

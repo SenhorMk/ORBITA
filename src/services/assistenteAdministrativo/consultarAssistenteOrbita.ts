@@ -106,6 +106,11 @@ export async function consultarAssistente(
     case 'trocar_trecho_nome':
     case 'criar_contato':
     case 'mudar_situacao_pedidos':
+    case 'alterar_preco':
+    case 'arquivar_produto':
+    case 'emitir_nfe':
+    case 'excluir_contato':
+    case 'lancar_despesa':
       return { mensagem: 'A prévia de edição deve ser preparada pelo fluxo administrativo autenticado.' };
     case 'vendas_do_periodo':
     case 'produtos_mais_vendidos': {

@@ -5,15 +5,17 @@ import {
   conteudoAcao, type ConteudoAcao, type IntencaoCriarContato, type IntencaoSituacaoDePedidos,
   type PropostaAcao, type ResultadoAcao,
 } from './contratoAcoes';
+import { AcoesComplementares, type PortasComplementares } from './acoesComplementares';
 import { assinarProposta, verificarProposta } from './propostaAssinada';
+import { estadoDaRota, type RespostaDaRota } from './respostaDaRota';
+
+export { estadoDaRota, type RespostaDaRota };
 
 /** Pedido local da organização, já filtrado pelo escopo no adaptador. */
 export type PedidoLocal = { id: string; numero: string | null; status: string | null; total: number | null; data: string | null };
-/** Resposta de uma rota do painel chamada pelo assistente. */
-export type RespostaDaRota = { status: number; corpo: Record<string, unknown> | null };
 
 /** Fronteiras externas: banco escopado, Bling e as rotas do painel. `null` = indisponível. */
-export interface PortasDasAcoes {
+export interface PortasDasAcoes extends PortasComplementares {
   situacoesDoBling(): Promise<readonly { id: number; nome: string }[] | null>;
   pedidosPorNumeros(numeros: readonly string[]): Promise<readonly PedidoLocal[] | null>;
   /** Até `limite` pedidos com algum destes status canônicos, mais recentes primeiro. */
@@ -88,7 +90,11 @@ function alvoDoComando(numeros: readonly string[], situacaoAtual: string) {
 }
 
 class AcoesDoPainel {
-  constructor(private readonly portas: PortasDasAcoes) {}
+  /** Preço, arquivar, NF-e, excluir contato e despesa: mesma prévia assinada, mesmas rotas do painel. */
+  readonly complementares: AcoesComplementares;
+  constructor(private readonly portas: PortasDasAcoes) {
+    this.complementares = new AcoesComplementares(portas, (scope, conteudo, dados) => this.assinar(scope, conteudo, dados));
+  }
 
   private assinar(scope: VerifiedOrganizationScope, conteudo: ConteudoAcao, dados: Omit<PropostaAcao, 'token' | 'expiraEm' | 'tipo'>): RespostaAssistente {
     const { token, expiraEm } = assinarProposta(scope, conteudo, this.portas.agora());
@@ -222,7 +228,9 @@ class AcoesDoPainel {
     const resultados: ResultadoAcao[] = [];
     const fim = this.portas.agora() + 240_000;
 
-    if (conteudo.tipo === 'criar_contato') {
+    if (conteudo.tipo !== 'criar_contato' && conteudo.tipo !== 'mudar_situacao_pedidos') {
+      resultados.push(...await this.complementares.executar(conteudo, fim));
+    } else if (conteudo.tipo === 'criar_contato') {
       const resposta = await this.portas.criarContato({ nome: conteudo.nome, tipo: conteudo.tipoPessoa, indicadorIe: conteudo.indicadorIe });
       resultados.push({ ref: 'contato', rotulo: conteudo.nome, ...estadoDaRota(resposta) });
     } else {
@@ -246,18 +254,6 @@ class AcoesDoPainel {
       resultadosAcao: resultados,
     };
   }
-}
-
-/** Traduz a resposta da rota do painel em recibo, sem repassar texto técnico do provedor. */
-export function estadoDaRota(resposta: RespostaDaRota): Pick<ResultadoAcao, 'estado' | 'detalhe'> {
-  const corpo = resposta.corpo ?? {};
-  const erro = typeof corpo.error === 'string' ? corpo.error.slice(0, 300) : undefined;
-  const aviso = typeof corpo.warning === 'string' ? corpo.warning.slice(0, 300) : undefined;
-  if (resposta.status >= 200 && resposta.status < 300 && corpo.success !== false) return { estado: 'aplicado', detalhe: aviso };
-  if (corpo.reconciliacao || resposta.status === 502 || resposta.status === 504 || resposta.status >= 500) {
-    return { estado: 'indeterminado', detalhe: erro ?? 'O Bling não confirmou. Confira no Bling antes de repetir.' };
-  }
-  return { estado: 'recusado', detalhe: erro };
 }
 
 /** Prévia e execução das ações do painel; o modelo nunca confirma a própria proposta. */

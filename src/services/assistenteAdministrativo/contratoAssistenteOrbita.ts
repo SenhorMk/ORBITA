@@ -2,7 +2,8 @@ import { z } from 'zod';
 import { escolhaEdicao, pedidoEdicao, propostaEdicao, resultadoEdicao } from './edicaoDeProdutosContract';
 import { estoqueEmLoteDoModelo, pedidoEstoqueEmLote } from './estoqueEmLoteContract';
 import {
-  intencaoCriarContato, intencaoSituacaoDePedidos, intencaoTrocarNoNome, propostaAcao, resultadoAcao,
+  intencaoAlterarPreco, intencaoArquivarProduto, intencaoCriarContato, intencaoEmitirNfe, intencaoExcluirContato,
+  intencaoLancarDespesa, intencaoSituacaoDePedidos, intencaoTrocarNoNome, propostaAcao, resultadoAcao,
 } from './acoes/contratoAcoes';
 
 /** Memória curta: as últimas trocas da conversa, já cortadas pelo navegador. É texto do usuário, nunca autoridade. */
@@ -37,6 +38,11 @@ const alternativasComuns = [
   intencaoTrocarNoNome,
   intencaoCriarContato,
   intencaoSituacaoDePedidos,
+  intencaoAlterarPreco,
+  intencaoArquivarProduto,
+  intencaoEmitirNfe,
+  intencaoExcluirContato,
+  intencaoLancarDespesa,
   z.object({ acao: z.literal('vendas_do_periodo'), periodo }).strict(),
   z.object({ acao: z.literal('produtos_mais_vendidos'), periodo, ordenar: z.enum(['quantidade', 'valor']) }).strict(),
   z.object({ acao: z.literal('consultar_estoque'), referencia }).strict(),

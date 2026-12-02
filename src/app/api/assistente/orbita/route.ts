@@ -33,6 +33,11 @@ function pedeDadosPessoais(pergunta: string) {
     || /[\w.+-]+@[\w.-]+\.[a-z]{2,}|\b\d{3}\.\d{3}\.\d{3}-\d{2}\b|\b\d{2}\.\d{3}\.\d{3}\/\d{4}-\d{2}\b|\(\d{2}\)\s*\d{4,5}[- ]?\d{4}/iu.test(pergunta);
 }
 
+/** Ações com prévia assinada executadas pelas rotas do painel. */
+const ACOES_DO_PAINEL: ReadonlySet<string> = new Set([
+  'criar_contato', 'mudar_situacao_pedidos', 'alterar_preco', 'arquivar_produto', 'emitir_nfe', 'excluir_contato', 'lancar_despesa',
+]);
+
 export async function POST(request: Request) {
   const sessao = await resolveVerifiedOrganizationScope(request);
   if (sessao._tag !== 'RequestScopeResolved') return sessao.response;
@@ -79,16 +84,23 @@ export async function POST(request: Request) {
     // O que o servidor encontrou nas leituras conta como citado (só isso, além do que a pessoa escreveu).
     const contexto = consulta?.contextoVerificado.length ? [...anteriores, 'Dados verificados pelo ORBITA: ' + consulta.contextoVerificado.join(' | ')] : anteriores;
     const altera = ferramenta.acao === 'editar_produtos' || ferramenta.acao === 'estoque_em_lote' || ferramenta.acao === 'trocar_trecho_nome'
-      || ferramenta.acao === 'criar_contato' || ferramenta.acao === 'mudar_situacao_pedidos';
+      || ACOES_DO_PAINEL.has(ferramenta.acao);
     if (altera) {
       if (!escopoTemCapacidade(scope, 'organization:manage')) return responder({ mensagem: 'Alterações pelo assistente exigem permissão de gestão.' }, 403);
       if (process.env.ORBITA_ASSISTENTE_EDICAO_PRODUTOS_ENABLED !== 'true') return responder({ mensagem: 'As alterações pelo assistente ainda não estão habilitadas neste ambiente.' }, 503);
     }
-    if (ferramenta.acao === 'criar_contato' || ferramenta.acao === 'mudar_situacao_pedidos') {
+    if (ACOES_DO_PAINEL.has(ferramenta.acao)) {
       const acoes = criarAcoesDoPainel(acoesDoPainelDoAssistente(supabaseServer, bling.forVerifiedOrganization(scope), scope, request, rotasDoPainel));
-      return responder(ferramenta.acao === 'criar_contato'
-        ? await acoes.proporContato(scope, ferramenta, pergunta, contexto)
-        : await acoes.proporSituacao(scope, ferramenta, pergunta, contexto));
+      const mais = acoes.complementares;
+      switch (ferramenta.acao) {
+        case 'criar_contato': return responder(await acoes.proporContato(scope, ferramenta, pergunta, contexto));
+        case 'mudar_situacao_pedidos': return responder(await acoes.proporSituacao(scope, ferramenta, pergunta, contexto));
+        case 'alterar_preco': return responder(await mais.proporPreco(scope, ferramenta, pergunta, contexto));
+        case 'arquivar_produto': return responder(await mais.proporArquivar(scope, ferramenta, pergunta, contexto));
+        case 'emitir_nfe': return responder(await mais.proporNfe(scope, ferramenta, pergunta, contexto));
+        case 'excluir_contato': return responder(await mais.proporExcluirContato(scope, ferramenta, pergunta, contexto));
+        case 'lancar_despesa': return responder(await mais.proporDespesa(scope, ferramenta, pergunta, contexto));
+      }
     }
     if (ferramenta.acao === 'editar_produtos' || ferramenta.acao === 'estoque_em_lote' || ferramenta.acao === 'trocar_trecho_nome') {
       const portas = edicoesDeProdutosDoAssistente(supabaseServer, bling.forVerifiedOrganization(scope));
