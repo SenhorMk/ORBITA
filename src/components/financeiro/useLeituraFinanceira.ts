@@ -4,6 +4,7 @@ import { useCallback, useEffect, useRef, useState } from 'react';
 
 import { descreverErro } from '@/lib/erroLegivel';
 import { executarSyncFinanceiro } from '@/lib/financeiroSync';
+import { useAoAlterarDados } from '@/lib/dadosAlterados';
 
 export type TipoDeTitulo = 'receber' | 'pagar';
 export type SituacaoDeTitulo = 'aberto' | 'pago' | 'cancelado' | 'estornado';
@@ -193,6 +194,9 @@ export function useLeituraFinanceira(fetchWithAuth: BuscaAutenticada, ativo: boo
   const fetchFinanceiro = useCallback(async () => {
     await lerNoEscopo(escopoAtualRef.current);
   }, [lerNoEscopo]);
+
+  // Despesa lançada pelo assistente: com a aba aberta, relê agora (fechada, relê ao voltar a ela).
+  useAoAlterarDados('financeiro', useCallback(() => { if (ativo) void fetchFinanceiro(); }, [ativo, fetchFinanceiro]));
 
   const syncFinanceiro = async () => {
     setSyncing(true);

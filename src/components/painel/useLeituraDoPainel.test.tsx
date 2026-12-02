@@ -4,6 +4,7 @@ import { act, render, screen, waitFor } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 
 import { useLeituraDoPainel } from './useLeituraDoPainel';
+import { avisarDadosAlterados } from '@/lib/dadosAlterados';
 import { fetchWithAuth } from '@/lib/fetchWithAuth';
 
 /**
@@ -142,5 +143,25 @@ describe('a leitura do painel pertence ao escopo que a produziu', () => {
     expect(fetchWithAuth).not.toHaveBeenCalled();
     conferirQueNadaEstaVisivel();
     expect(screen.getByTestId('carregando')).toHaveTextContent('false');
+  });
+});
+
+describe('releitura sem F5', () => {
+  it('relê quando o assistente avisa que o painel mudou e quando a aba volta a ficar visível', async () => {
+    vi.mocked(fetchWithAuth).mockResolvedValue(resposta(dadosCom('20')));
+    render(<Sonda escopo={ESCOPO_A} />);
+    await waitFor(() => expect(screen.getByTestId('pedido')).toHaveTextContent('20'));
+
+    vi.mocked(fetchWithAuth).mockResolvedValue(resposta(dadosCom('21')));
+    avisarDadosAlterados(['painel']);
+    await waitFor(() => expect(screen.getByTestId('pedido')).toHaveTextContent('21'));
+
+    vi.mocked(fetchWithAuth).mockResolvedValue(resposta(dadosCom('22')));
+    document.dispatchEvent(new Event('visibilitychange'));
+    await waitFor(() => expect(screen.getByTestId('pedido')).toHaveTextContent('22'));
+
+    const chamadas = vi.mocked(fetchWithAuth).mock.calls.length;
+    avisarDadosAlterados(['financeiro']);
+    expect(vi.mocked(fetchWithAuth).mock.calls.length).toBe(chamadas);
   });
 });

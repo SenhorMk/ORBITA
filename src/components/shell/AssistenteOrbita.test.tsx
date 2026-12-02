@@ -2,7 +2,7 @@
 import { cleanup, render, screen } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { afterEach, describe, expect, it } from 'vitest';
-import { AssistenteOrbita } from './AssistenteOrbita';
+import { AssistenteOrbita, areasAlteradas } from './AssistenteOrbita';
 
 const org = '11111111-1111-4111-8111-111111111111';
 const chave = '22222222-2222-4222-8222-222222222222';
@@ -141,5 +141,29 @@ describe("painel: escolha entre produtos parecidos", () => {
     await usuario.click(await screen.findByRole("button", { name: "Cancelar" }));
     expect(screen.getByText(/Escolha descartada/)).toBeTruthy();
     expect(urls).toEqual(["/api/assistente/orbita"]);
+  });
+});
+
+describe('telas atualizadas depois da confirmação (sem F5)', () => {
+  it('confirmação aplicada avisa o painel para reler', async () => {
+    const avisos: unknown[] = [];
+    const ouvir = (e: Event) => avisos.push((e as CustomEvent).detail);
+    window.addEventListener('orbita:dados-alterados', ouvir);
+    try {
+      let n = 0;
+      const usuario = await perguntar(async () => Response.json(++n === 1 ? { mensagem: 'Confira a prévia.', proposta } : final));
+      await usuario.click(screen.getByRole('button', { name: 'Confirmar alterações' }));
+      await screen.findByText('Processamento concluído.');
+      expect(avisos).toEqual([['painel']]);
+    } finally {
+      window.removeEventListener('orbita:dados-alterados', ouvir);
+    }
+  });
+
+  it('despesa vai para o Financeiro; nada aplicado não avisa ninguém', () => {
+    const recibo = (estado: 'aplicado' | 'indeterminado' | 'recusado') => ({ mensagem: 'ok', resultadosAcao: [{ ref: 'r', rotulo: 'x', estado }] });
+    expect(areasAlteradas(recibo('aplicado'), 'lancar_despesa')).toEqual(['financeiro']);
+    expect(areasAlteradas(recibo('indeterminado'), 'mudar_situacao_pedidos')).toEqual(['painel']);
+    expect(areasAlteradas(recibo('recusado'), 'alterar_preco')).toEqual([]);
   });
 });

@@ -1,6 +1,6 @@
 # Assistente administrativo: consulta de estoque para a banca
 
-Em **Estoque e Produtos → Assistente de estoque**, pergunte pelo saldo de um
+No **Assistente ORBITA** (botão no topo do painel; o antigo "Assistente de estoque" saiu da tela), pergunte pelo saldo de um
 produto ativo usando o nome ou o SKU. `POST /api/assistente/estoque`
 resolve o ator e a organização ativa pela sessão e aplica
 `organization:access`, a capacidade de leitura também usada no painel.
