@@ -2,6 +2,7 @@ import { z } from 'zod';
 import { getAuditEventDefinition } from '@/lib/observability/auditEventCatalog';
 import { papelMembroSchema, type PapelMembro } from '@/lib/organizationContext';
 import type { IdentidadeDeExibicao } from '@/lib/organizacao/identidadeDoMembro';
+import { alvosParaLer, resumoDaAtividade, SEM_ALVOS, type AlvosLidos } from './resumoDaAtividade';
 
 /** O evento como a trilha o guarda; só os campos que o histórico lê. */
 export interface EventoDaTrilha {
@@ -59,6 +60,8 @@ export const atividadeSchema = z.object({
   createdAt: z.string(),
   autor: autorDaAtividadeSchema,
   viaAssistente: z.boolean(),
+  /** O que foi feito, em qual produto, contato ou pedido ("Estoque de Tepi: alteração aplicada no Bling."). */
+  resumo: z.string().nullable().optional(),
   /** Severidade do catálogo: `critical` pede conferência de alguém. */
   gravidade: z.enum(['info', 'warning', 'critical']),
 });
@@ -79,6 +82,8 @@ export interface PortasDoHistorico {
   /** Papel atual de cada usuário **nesta** organização; quem saiu fica fora do mapa. */
   lerPapeis(userIds: readonly string[]): Promise<ReadonlyMap<string, PapelMembro>>;
   lerIdentidade(userId: string): Promise<IdentidadeDeExibicao>;
+  /** Nomes dos produtos, contatos e números dos pedidos citados, lidos nesta organização. */
+  lerAlvos?(ids: ReturnType<typeof alvosParaLer>): Promise<AlvosLidos>;
 }
 
 const ACAO_DO_ASSISTENTE = 'catalog.assistant_product_edit';
@@ -92,9 +97,10 @@ export async function montarHistorico(
   portas: PortasDoHistorico,
 ): Promise<Atividade[]> {
   const pessoas = [...new Set(eventos.flatMap((e) => (e.actorId ? [e.actorId] : [])))];
-  const [papeis, identidades] = await Promise.all([
+  const [papeis, identidades, alvos] = await Promise.all([
     pessoas.length > 0 ? portas.lerPapeis(pessoas) : Promise.resolve(new Map<string, PapelMembro>()),
     Promise.all(pessoas.map(async (id) => [id, await portas.lerIdentidade(id)] as const)),
+    portas.lerAlvos ? portas.lerAlvos(alvosParaLer(eventos)) : Promise.resolve(SEM_ALVOS),
   ]);
   const identidadePorId = new Map(identidades);
 
@@ -115,6 +121,7 @@ export async function montarHistorico(
       createdAt: e.createdAt,
       autor,
       viaAssistente: e.acao === ACAO_DO_ASSISTENTE,
+      resumo: resumoDaAtividade(e, alvos),
     };
   });
 }

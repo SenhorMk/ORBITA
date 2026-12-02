@@ -67,6 +67,20 @@ describe('montarHistorico', () => {
     expect(atividade.viaAssistente).toBe(true);
   });
 
+  it('o resumo diz em qual produto e com que resultado, com nomes lidos pela porta da organização', async () => {
+    const { p } = portas({ [MARIA]: 'owner' }, { [MARIA]: 'Maria Silva' });
+    const pedidos: unknown[] = [];
+    p.lerAlvos = async (ids) => {
+      pedidos.push(ids);
+      return { produtos: new Map([['42', 'Tepi de Bambu (HX-TEPI-01)']]), contatos: new Map(), pedidos: new Map() };
+    };
+    const [atividade] = await montarHistorico([evento({
+      actorId: MARIA, acao: 'catalog.assistant_product_edit', metadata: { etapa: 'resultado', estado: 'aplicado', campo: 'estoque' },
+    })], p);
+    expect(atividade.resumo).toBe('Estoque de Tepi de Bambu (HX-TEPI-01): alteração aplicada no Bling.');
+    expect(pedidos).toEqual([{ produtos: ['42'], contatos: [], pedidos: [] }]);
+  });
+
   it('lê cada pessoa uma vez só, mesmo com várias ações dela na página', async () => {
     const { p, lidos, identidades } = portas({ [MARIA]: 'admin' }, { [MARIA]: 'Maria' });
     await montarHistorico([evento({ id: '1', actorId: MARIA }), evento({ id: '2', actorId: MARIA }), evento({ id: '3' })], p);
@@ -80,7 +94,7 @@ describe('montarHistorico', () => {
     const [atividade] = await montarHistorico([evento({ metadata: { origem: 'ia', run_id: 'r' } })], p);
 
     expect(Object.keys(atividade).sort()).toEqual(
-      ['acao', 'autor', 'correlationId', 'createdAt', 'descricao', 'gravidade', 'id', 'recurso', 'recursoId', 'viaAssistente'],
+      ['acao', 'autor', 'correlationId', 'createdAt', 'descricao', 'gravidade', 'id', 'recurso', 'recursoId', 'resumo', 'viaAssistente'],
     );
     expect(atividadeSchema.safeParse(atividade).success).toBe(true);
   });
