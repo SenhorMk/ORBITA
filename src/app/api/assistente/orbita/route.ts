@@ -7,8 +7,9 @@ import { lerSaldoDoProduto } from '@/repositories/leituraDeEstoqueAdministrativo
 import { IntervaloComMuitosRegistros, leiturasDoAssistente } from '@/repositories/leiturasDoAssistenteOrbita';
 import { consultarAssistente } from '@/services/assistenteAdministrativo/consultarAssistenteOrbita';
 import { pedidoAssistente, type RespostaAssistente } from '@/services/assistenteAdministrativo/contratoAssistenteOrbita';
-import { selecionarFerramenta } from '@/services/assistenteAdministrativo/selecionarFerramenta';
-import { executarAgente } from '@/services/assistenteAdministrativo/agente/agenteDoAssistente';
+import { limiteDoProvedor, selecionarFerramenta } from '@/services/assistenteAdministrativo/selecionarFerramenta';
+import { consultarComAgente } from '@/services/assistenteAdministrativo/agente/agenteDoAssistente';
+import { registrarFalhaInterna } from '@/lib/observability/falhaInterna';
 import { leiturasDoAgente } from '@/services/assistenteAdministrativo/agente/leiturasDoAgente';
 import { bling } from '@/services/bling';
 import { edicoesDeProdutosDoAssistente } from '@/services/assistenteAdministrativo/adaptadorDeEdicao';
@@ -63,19 +64,20 @@ export async function POST(request: Request) {
 
   const hoje = dataDeSaoPaulo.format(new Date());
   try {
-    // Agente de várias etapas (lê dados para resolver referências); se falhar ou estiver desligado, o seletor de uma etapa.
-    let decisao: Awaited<ReturnType<typeof executarAgente>> = null;
+    // 1) Agente de consulta: lê dados para resolver referências ("o pedido do Wagner"). Falhou ou desligado: segue sem.
+    let consulta: Awaited<ReturnType<typeof consultarComAgente>> = null;
     if (process.env.ORBITA_ASSISTENTE_AGENTE_ENABLED !== 'false') {
-      // Montagem dentro da função: até uma falha ao preparar as leituras cai no seletor, nunca no erro 503.
-      decisao = await (async () => executarAgente({
-        pergunta, hoje, historico, sinal: AbortSignal.any([request.signal, AbortSignal.timeout(30_000)]),
+      // Montagem dentro da função: até uma falha ao preparar as leituras segue sem consulta, nunca no erro 503.
+      consulta = await (async () => consultarComAgente({
+        pergunta, historico, sinal: AbortSignal.any([request.signal, AbortSignal.timeout(25_000)]),
         leituras: leiturasDoAgente(supabaseServer, bling.forVerifiedOrganization(scope), scope),
       }))().catch(() => null);
     }
-    const sinal = AbortSignal.any([request.signal, AbortSignal.timeout(20_000)]);
-    const ferramenta = decisao?.ferramenta ?? await selecionarFerramenta(pergunta, hoje, sinal, historico);
-    // O que o servidor encontrou nas leituras do agente conta como citado (só isso, além do que a pessoa escreveu).
-    const contexto = decisao?.contextoVerificado.length ? [...anteriores, 'Dados verificados pelo ORBITA: ' + decisao.contextoVerificado.join(' | ')] : anteriores;
+    // 2) Decisão com saída estruturada, recebendo o que foi consultado.
+    const sinal = AbortSignal.any([request.signal, AbortSignal.timeout(30_000)]);
+    const ferramenta = await selecionarFerramenta(pergunta, hoje, sinal, historico, consulta?.resumo ?? '');
+    // O que o servidor encontrou nas leituras conta como citado (só isso, além do que a pessoa escreveu).
+    const contexto = consulta?.contextoVerificado.length ? [...anteriores, 'Dados verificados pelo ORBITA: ' + consulta.contextoVerificado.join(' | ')] : anteriores;
     const altera = ferramenta.acao === 'editar_produtos' || ferramenta.acao === 'estoque_em_lote' || ferramenta.acao === 'trocar_trecho_nome'
       || ferramenta.acao === 'criar_contato' || ferramenta.acao === 'mudar_situacao_pedidos';
     if (altera) {
@@ -105,6 +107,9 @@ export async function POST(request: Request) {
     if (erro instanceof IntervaloComMuitosRegistros) {
       return responder({ mensagem: 'A consulta tem registros demais para calcular com segurança. Use um período menor ou o painel correspondente.' });
     }
+    // Nunca mais uma falha muda: o motivo vai para o log (sem a pergunta, que pode ter dados do cliente).
+    registrarFalhaInterna('assistente.orbita', erro, { organizacaoId: scope.organizationId });
+    if (limiteDoProvedor(erro)) return responder({ mensagem: 'A IA atingiu o limite de uso por minuto. Tente de novo em 30 segundos.' }, 503);
     return responder({ mensagem: 'Não consegui consultar os dados agora. Tente novamente em instantes.' }, 503);
   }
 }
