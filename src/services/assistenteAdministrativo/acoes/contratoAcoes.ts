@@ -42,6 +42,36 @@ export const intencaoTrocarNoNome = z.object({
 }).strict();
 export type IntencaoTrocarNoNome = z.infer<typeof intencaoTrocarNoNome>;
 
+/** Mudar o preço de venda de um produto (nome popular ou SKU). */
+export const intencaoAlterarPreco = z.object({
+  acao: z.literal('alterar_preco'),
+  produto: z.string().trim().max(120),
+  preco: z.number().nonnegative().max(1_000_000),
+}).strict();
+export type IntencaoAlterarPreco = z.infer<typeof intencaoAlterarPreco>;
+
+/** Arquivar (inativar) um produto. */
+export const intencaoArquivarProduto = z.object({ acao: z.literal('arquivar_produto'), produto: z.string().trim().max(120) }).strict();
+export type IntencaoArquivarProduto = z.infer<typeof intencaoArquivarProduto>;
+
+/** Emitir a NF-e de pedidos citados pelo número. */
+export const intencaoEmitirNfe = z.object({ acao: z.literal('emitir_nfe'), numeros: z.array(z.string().regex(/^\d{1,18}$/u)).max(20) }).strict();
+export type IntencaoEmitirNfe = z.infer<typeof intencaoEmitirNfe>;
+
+/** Excluir um contato (cliente) pelo nome. */
+export const intencaoExcluirContato = z.object({ acao: z.literal('excluir_contato'), nome: z.string().trim().max(120) }).strict();
+export type IntencaoExcluirContato = z.infer<typeof intencaoExcluirContato>;
+
+/** Lançar uma despesa (conta a pagar). `vencimento` AAAA-MM-DD ou vazio (hoje). */
+export const intencaoLancarDespesa = z.object({
+  acao: z.literal('lancar_despesa'),
+  descricao: z.string().trim().max(200),
+  valor: z.number().nonnegative().max(10_000_000),
+  vencimento: z.string().max(10),
+  pago: z.boolean(),
+}).strict();
+export type IntencaoLancarDespesa = z.infer<typeof intencaoLancarDespesa>;
+
 /** Linha exibida na prévia: o que muda em cada registro. */
 export const linhaDaPrevia = z.object({
   ref: z.string().min(1).max(64),
@@ -53,7 +83,7 @@ export const linhaDaPrevia = z.object({
 /** Prévia assinada de uma ação genérica, exibida no painel com o botão de confirmar. */
 export const propostaAcao = z.object({
   token: z.string().min(10).max(200_000),
-  tipo: z.enum(['mudar_situacao_pedidos', 'criar_contato']),
+  tipo: z.enum(['mudar_situacao_pedidos', 'criar_contato', 'alterar_preco', 'arquivar_produto', 'emitir_nfe', 'excluir_contato', 'lancar_despesa']),
   titulo: z.string().max(200),
   itens: z.array(linhaDaPrevia).min(1).max(50),
   avisos: z.array(z.string().max(400)).max(5),
@@ -82,5 +112,36 @@ export const conteudoContato = z.object({
   tipo: z.literal('criar_contato'),
   nome: texto(120), tipoPessoa: z.enum(['F', 'J', 'E']), indicadorIe: z.union([z.literal(1), z.literal(2), z.literal(9)]),
 }).strict();
-export const conteudoAcao = z.discriminatedUnion('tipo', [conteudoSituacao, conteudoContato]);
+const rotulo = z.string().max(300);
+/** Campos que o Bling exige no PATCH do produto, lidos dele na prévia (como o painel faz). */
+export const obrigatoriosDoProduto = z.object({
+  tipo: z.string().max(5), situacao: z.string().max(5), formato: z.string().max(5), unidade: z.string().max(6),
+}).strict();
+export const conteudoPreco = z.object({
+  tipo: z.literal('alterar_preco'),
+  preco: z.number().nonnegative().max(1_000_000),
+  produto: z.object({
+    produtoId: z.string().uuid(), blingId: z.string().regex(/^\d{1,15}$/u), rotulo, precoAnterior: z.number(),
+    nome: texto(120), codigo: z.string().max(60).nullable(), categoriaId: z.string().uuid().nullable(), obrigatorios: obrigatoriosDoProduto,
+  }).strict(),
+}).strict();
+export const conteudoArquivar = z.object({
+  tipo: z.literal('arquivar_produto'), produto: z.object({ produtoId: z.string().uuid(), rotulo }).strict(),
+}).strict();
+export const conteudoNfe = z.object({
+  tipo: z.literal('emitir_nfe'),
+  pedidos: z.array(z.object({ pedidoId: z.string().uuid(), blingId: z.string().regex(/^\d{1,18}$/u), rotulo }).strict()).min(1).max(20),
+}).strict();
+export const conteudoExcluirContato = z.object({
+  tipo: z.literal('excluir_contato'), contato: z.object({ clienteId: z.string().uuid(), rotulo }).strict(),
+}).strict();
+export const conteudoDespesa = z.object({
+  tipo: z.literal('lancar_despesa'),
+  descricao: texto(200), valor: z.number().positive().max(10_000_000), dataVencimento: z.string().date(), pago: z.boolean(),
+  /** Gerada na prévia: repetir a confirmação não lança a despesa duas vezes (a rota é idempotente por ela). */
+  chave: z.string().uuid(),
+}).strict();
+export const conteudoAcao = z.discriminatedUnion('tipo', [
+  conteudoSituacao, conteudoContato, conteudoPreco, conteudoArquivar, conteudoNfe, conteudoExcluirContato, conteudoDespesa,
+]);
 export type ConteudoAcao = z.infer<typeof conteudoAcao>;
