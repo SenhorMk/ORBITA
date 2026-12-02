@@ -8,6 +8,8 @@ import { IntervaloComMuitosRegistros, leiturasDoAssistente } from '@/repositorie
 import { consultarAssistente } from '@/services/assistenteAdministrativo/consultarAssistenteOrbita';
 import { pedidoAssistente, type RespostaAssistente } from '@/services/assistenteAdministrativo/contratoAssistenteOrbita';
 import { selecionarFerramenta } from '@/services/assistenteAdministrativo/selecionarFerramenta';
+import { executarAgente } from '@/services/assistenteAdministrativo/agente/agenteDoAssistente';
+import { leiturasDoAgente } from '@/services/assistenteAdministrativo/agente/leiturasDoAgente';
 import { bling } from '@/services/bling';
 import { edicoesDeProdutosDoAssistente } from '@/services/assistenteAdministrativo/adaptadorDeEdicao';
 import { criarEdicaoDeProdutos } from '@/services/assistenteAdministrativo/editarProdutos';
@@ -60,9 +62,20 @@ export async function POST(request: Request) {
   }, rateLimitDenialStatus(limite));
 
   const hoje = dataDeSaoPaulo.format(new Date());
-  const sinal = AbortSignal.any([request.signal, AbortSignal.timeout(20_000)]);
   try {
-    const ferramenta = await selecionarFerramenta(pergunta, hoje, sinal, historico);
+    // Agente de várias etapas (lê dados para resolver referências); se falhar ou estiver desligado, o seletor de uma etapa.
+    let decisao: Awaited<ReturnType<typeof executarAgente>> = null;
+    if (process.env.ORBITA_ASSISTENTE_AGENTE_ENABLED !== 'false') {
+      // Montagem dentro da função: até uma falha ao preparar as leituras cai no seletor, nunca no erro 503.
+      decisao = await (async () => executarAgente({
+        pergunta, hoje, historico, sinal: AbortSignal.any([request.signal, AbortSignal.timeout(30_000)]),
+        leituras: leiturasDoAgente(supabaseServer, bling.forVerifiedOrganization(scope), scope),
+      }))().catch(() => null);
+    }
+    const sinal = AbortSignal.any([request.signal, AbortSignal.timeout(20_000)]);
+    const ferramenta = decisao?.ferramenta ?? await selecionarFerramenta(pergunta, hoje, sinal, historico);
+    // O que o servidor encontrou nas leituras do agente conta como citado (só isso, além do que a pessoa escreveu).
+    const contexto = decisao?.contextoVerificado.length ? [...anteriores, 'Dados verificados pelo ORBITA: ' + decisao.contextoVerificado.join(' | ')] : anteriores;
     const altera = ferramenta.acao === 'editar_produtos' || ferramenta.acao === 'estoque_em_lote' || ferramenta.acao === 'trocar_trecho_nome'
       || ferramenta.acao === 'criar_contato' || ferramenta.acao === 'mudar_situacao_pedidos';
     if (altera) {
@@ -72,21 +85,21 @@ export async function POST(request: Request) {
     if (ferramenta.acao === 'criar_contato' || ferramenta.acao === 'mudar_situacao_pedidos') {
       const acoes = criarAcoesDoPainel(acoesDoPainelDoAssistente(supabaseServer, bling.forVerifiedOrganization(scope), scope, request, rotasDoPainel));
       return responder(ferramenta.acao === 'criar_contato'
-        ? await acoes.proporContato(scope, ferramenta, pergunta, anteriores)
-        : await acoes.proporSituacao(scope, ferramenta, pergunta, anteriores));
+        ? await acoes.proporContato(scope, ferramenta, pergunta, contexto)
+        : await acoes.proporSituacao(scope, ferramenta, pergunta, contexto));
     }
     if (ferramenta.acao === 'editar_produtos' || ferramenta.acao === 'estoque_em_lote' || ferramenta.acao === 'trocar_trecho_nome') {
       const portas = edicoesDeProdutosDoAssistente(supabaseServer, bling.forVerifiedOrganization(scope));
-      if (ferramenta.acao === 'trocar_trecho_nome') return responder(await criarEdicaoDeProdutos(portas).proporTrocaNoNome(scope, ferramenta, pergunta, anteriores));
+      if (ferramenta.acao === 'trocar_trecho_nome') return responder(await criarEdicaoDeProdutos(portas).proporTrocaNoNome(scope, ferramenta, pergunta, contexto));
       return responder(ferramenta.acao === 'estoque_em_lote'
-        ? await proporEstoqueEmLote(portas, scope, ferramenta, pergunta, anteriores)
-        : await criarEdicaoDeProdutos(portas).propor(scope, ferramenta, pergunta, anteriores));
+        ? await proporEstoqueEmLote(portas, scope, ferramenta, pergunta, contexto)
+        : await criarEdicaoDeProdutos(portas).propor(scope, ferramenta, pergunta, contexto));
     }
     const resposta = await consultarAssistente(ferramenta, pergunta, hoje, {
       leituras: leiturasDoAssistente(supabaseServer, scope, sinal),
       estoque: referencia => lerSaldoDoProduto(supabaseServer, scope, referencia),
       detalheBling: id => bling.forVerifiedOrganization(scope).getPedido(id, sinal),
-    }, anteriores);
+    }, contexto);
     return responder(resposta);
   } catch (erro) {
     if (erro instanceof IntervaloComMuitosRegistros) {
