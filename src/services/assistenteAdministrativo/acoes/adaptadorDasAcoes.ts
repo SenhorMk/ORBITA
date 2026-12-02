@@ -108,7 +108,7 @@ export function acoesDoPainelDoAssistente(
         bling_id: z.union([z.string(), z.number()]).nullable(), total: z.coerce.number().nullable(), data: z.string().nullable(),
       })));
       if (!lidos) return null;
-      const notas = lidos.length ? await lerLinhas(banco.from('nfes').select('pedido_id,numero').eq('organizacao_id', org)
+      const notas = lidos.length ? await lerLinhas(banco.from('documentos_fiscais').select('pedido_id,numero').eq('organizacao_id', org)
         .in('pedido_id', lidos.map(p => p.id)), z.array(z.object({ pedido_id: z.string(), numero: z.union([z.string(), z.number()]).nullable() }))) : [];
       if (!notas) return null;
       const nota = new Map(notas.map(n => [n.pedido_id, n.numero === null ? '' : String(n.numero)]));
