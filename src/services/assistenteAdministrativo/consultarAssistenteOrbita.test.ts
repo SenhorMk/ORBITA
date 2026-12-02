@@ -110,9 +110,20 @@ describe('ferramentas de consulta do Assistente ORBITA', () => {
 
 describe('mensagens de orientação do Assistente ORBITA', () => {
   it('esclarecer explica como pedir alteração de estoque em lote, somando, retirando ou definindo', async () => {
-    const r = await consultarAssistente({ acao: 'esclarecer' }, 'Aumente em 3 o estoque do SKU X', hoje, dependencias());
+    const r = await consultarAssistente({ acao: 'esclarecer', assunto: 'estoque', pergunta: '' }, 'Aumente em 3 o estoque do SKU X', hoje, dependencias());
     expect(r.mensagem).toContain('cite cada produto e a quantidade');
     expect(r.mensagem).toContain('adicione 5 no SKU X, retire 2 do SKU Y');
+  });
+
+  it('esclarecer de pedidos pergunta sobre pedidos (não sobre estoque) e oferece respostas de um clique', async () => {
+    const r = await consultarAssistente({ acao: 'esclarecer', assunto: 'pedidos', pergunta: 'Para qual situação?' }, 'mude o status do pedido 3', hoje, dependencias());
+    expect(r.mensagem).toBe('Para qual situação?');
+    expect(r.mensagem).not.toContain('estoque');
+    expect(r.sugestoes?.length).toBeGreaterThan(0);
+  });
+
+  it('esclarecer sem assunto definido mantém a orientação geral', async () => {
+    const r = await consultarAssistente({ acao: 'esclarecer', assunto: 'outro', pergunta: '' }, 'oi', hoje, dependencias());
     expect(r.mensagem).toContain('Para consultar');
   });
 

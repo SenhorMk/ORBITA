@@ -87,10 +87,11 @@ describe('mudar situação de pedidos', () => {
     expect(semTodos.mensagem).toContain('todos');
   });
   it('situação inexistente no Bling lista as disponíveis', async () => {
-    const r = await ambiente().acoes.proporSituacao(scope, { acao: 'mudar_situacao_pedidos', numeros: [], situacaoAtual: 'em aberto', novaSituacao: 'entregue' },
-      'mude todos os pedidos em aberto para entregue');
+    const r = await ambiente().acoes.proporSituacao(scope, { acao: 'mudar_situacao_pedidos', numeros: [], situacaoAtual: 'em aberto', novaSituacao: 'arquivado' },
+      'mude todos os pedidos em aberto para arquivado');
     expect(r.acao).toBeUndefined();
-    expect(r.mensagem).toContain('Em aberto, Atendido, Cancelado, Em andamento');
+    expect(r.sugestoes).toEqual(['mude todos os pedidos em aberto para Em aberto', 'mude todos os pedidos em aberto para Atendido',
+      'mude todos os pedidos em aberto para Cancelado', 'mude todos os pedidos em aberto para Em andamento']);
   });
   it('resposta incerta da rota vira indeterminado, nunca sucesso', async () => {
     const a = ambiente();
@@ -122,7 +123,7 @@ describe('criar contato', () => {
   it('não deduz tipo de pessoa nem contribuinte, mesmo se o modelo inventar', async () => {
     const r = await ambiente().acoes.proporContato(scope, { acao: 'criar_contato', nome: 'Luan Acre', tipo: 'F', contribuinte: 'nao_contribuinte' }, 'crie o contato Luan Acre');
     expect(r.acao).toBeUndefined();
-    expect(r.mensagem).toContain('pessoa física, jurídica ou estrangeira');
+    expect(r.sugestoes?.[0]).toBe('crie o contato Luan Acre, pessoa física, não contribuinte');
   });
   it('avisa quando já existe contato com o mesmo nome', async () => {
     const r = await ambiente().acoes.proporContato(scope, { acao: 'criar_contato', nome: 'Maria Existente', tipo: 'J', contribuinte: 'contribuinte' },
@@ -144,5 +145,42 @@ describe('auxiliares', () => {
     expect(estadoDaRota({ status: 200, corpo: { success: true, warning: 'estoque pendente' } })).toEqual({ estado: 'aplicado', detalhe: 'estoque pendente' });
     expect(estadoDaRota({ status: 400, corpo: { success: false, error: 'Situação inválida' } })).toEqual({ estado: 'recusado', detalhe: 'Situação inválida' });
     expect(estadoDaRota({ status: 503, corpo: null }).estado).toBe('indeterminado');
+  });
+});
+
+describe('frases reais (print de 02/12)', () => {
+  const pedidos = () => [p(3), p(34), p(35)];
+  const intencao = (numeros: string[], novaSituacao: string) =>
+    ({ acao: 'mudar_situacao_pedidos' as const, numeros, situacaoAtual: '', novaSituacao });
+
+  it('"mude o status do pedido 3": pergunta a situação, com um botão por situação do Bling', async () => {
+    const r = await ambiente(pedidos()).acoes.proporSituacao(scope, intencao(['3'], ''), 'mude o status do pedido 3');
+    expect(r.mensagem).toBe('Pedido 3: para qual situação?');
+    expect(r.sugestoes).toContain('mude o pedido 3 para Atendido');
+    expect(r.acao).toBeUndefined();
+  });
+
+  it('o botão da sugestão vira a prévia direto', async () => {
+    const r = await ambiente(pedidos()).acoes.proporSituacao(scope, intencao(['3'], 'Atendido'), 'mude o pedido 3 para Atendido', ['mude o status do pedido 3']);
+    expect(r.acao?.titulo).toBe('Mudar o pedido 3 para "Atendido"');
+  });
+
+  it('"…pedido 34 aqui wagner… deixe como entregue": entende entregue = Atendido e já mostra a prévia', async () => {
+    const r = await ambiente(pedidos()).acoes.proporSituacao(scope, intencao(['34'], 'entregue'),
+      'olha o pedido 34 aqui wagner q comprou coolkies preciso que deixe como entregue');
+    expect(r.acao?.titulo).toBe('Mudar o pedido 34 para "Atendido"');
+    expect(r.acao?.avisos[0]).toBe('No seu Bling, "entregue" corresponde à situação "Atendido".');
+  });
+
+  it('"isso, atendido!" completa o pedido 34 citado na mensagem anterior', async () => {
+    const r = await ambiente(pedidos()).acoes.proporSituacao(scope, intencao(['34'], 'atendido'), 'isso, atendido!',
+      ['olha o pedido 34 aqui wagner q comprou coolkies preciso que deixe como entregue']);
+    expect(r.acao?.itens.map(i => i.rotulo.replace(/\s/gu, ' '))).toEqual(['Pedido 34 · 01/12/2026 · R$ 70,00']);
+  });
+
+  it('o contato completado pelo botão sugerido vira prévia', async () => {
+    const r = await ambiente().acoes.proporContato(scope, { acao: 'criar_contato', nome: 'Luan Acre', tipo: 'F', contribuinte: 'nao_contribuinte' },
+      'crie o contato Luan Acre, pessoa física, não contribuinte', ['crie o contato Luan Acre']);
+    expect(r.acao?.itens[0].para).toBe('Pessoa física · Não contribuinte');
   });
 });

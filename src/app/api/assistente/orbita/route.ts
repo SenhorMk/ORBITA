@@ -72,12 +72,12 @@ export async function POST(request: Request) {
     if (ferramenta.acao === 'criar_contato' || ferramenta.acao === 'mudar_situacao_pedidos') {
       const acoes = criarAcoesDoPainel(acoesDoPainelDoAssistente(supabaseServer, bling.forVerifiedOrganization(scope), scope, request, rotasDoPainel));
       return responder(ferramenta.acao === 'criar_contato'
-        ? await acoes.proporContato(scope, ferramenta, pergunta)
-        : await acoes.proporSituacao(scope, ferramenta, pergunta));
+        ? await acoes.proporContato(scope, ferramenta, pergunta, anteriores)
+        : await acoes.proporSituacao(scope, ferramenta, pergunta, anteriores));
     }
     if (ferramenta.acao === 'editar_produtos' || ferramenta.acao === 'estoque_em_lote' || ferramenta.acao === 'trocar_trecho_nome') {
       const portas = edicoesDeProdutosDoAssistente(supabaseServer, bling.forVerifiedOrganization(scope));
-      if (ferramenta.acao === 'trocar_trecho_nome') return responder(await criarEdicaoDeProdutos(portas).proporTrocaNoNome(scope, ferramenta, pergunta));
+      if (ferramenta.acao === 'trocar_trecho_nome') return responder(await criarEdicaoDeProdutos(portas).proporTrocaNoNome(scope, ferramenta, pergunta, anteriores));
       return responder(ferramenta.acao === 'estoque_em_lote'
         ? await proporEstoqueEmLote(portas, scope, ferramenta, pergunta, anteriores)
         : await criarEdicaoDeProdutos(portas).propor(scope, ferramenta, pergunta, anteriores));

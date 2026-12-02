@@ -144,10 +144,11 @@ interface AcoesDoTurno {
   readonly descartarEscolha: (indice: number) => void;
   readonly confirmar: (indice: number) => void;
   readonly cancelar: (indice: number) => void;
+  readonly responder: (texto: string) => void;
 }
 
-function CartaoDoTurno({ turno, indice, carregando, acoes }: {
-  readonly turno: Turno; readonly indice: number; readonly carregando: boolean; readonly acoes: AcoesDoTurno;
+function CartaoDoTurno({ turno, indice, carregando, ultimo, acoes }: {
+  readonly turno: Turno; readonly indice: number; readonly carregando: boolean; readonly ultimo: boolean; readonly acoes: AcoesDoTurno;
 }) {
   const { resposta } = turno;
   return (
@@ -162,6 +163,13 @@ function CartaoDoTurno({ turno, indice, carregando, acoes }: {
             </ul>
           )}
           {resposta.fonte && <p className="text-xs" style={{ color: 'var(--txt2)' }}>{resposta.fonte}</p>}
+          {!!resposta.sugestoes?.length && ultimo && (
+            <fieldset className="flex flex-wrap gap-1 pt-1">
+              <legend className="sr-only">Respostas sugeridas</legend>
+              {resposta.sugestoes.map(s => <button key={s} type="button" className="orbita-chip text-left" disabled={carregando}
+                onClick={() => acoes.responder(s)}>{s}</button>)}
+            </fieldset>
+          )}
           {resposta.escolha && <EscolhaDeProdutos escolha={resposta.escolha} selecionados={turno.selecionados ?? []}
             carregando={carregando} onAlternar={id => acoes.alternarCandidato(indice, id)}
             onPreparar={() => acoes.escolher(indice)} onCancelar={() => acoes.descartarEscolha(indice)} />}
@@ -328,6 +336,12 @@ export function AssistenteOrbita({ organizacaoId, fetchWithAuth }: Props) {
     }
     if (pergunta.length < 4) return;
     setTexto('');
+    await perguntar(pergunta);
+  }
+
+  /** Envia uma pergunta (digitada ou de um botão de resposta) com a memória curta da conversa. */
+  async function perguntar(pergunta: string) {
+    if (carregando || temProposta) return;
     setCarregando(true);
     const anteriores = turnos.slice(-15);
     setTurnos([...anteriores, { pergunta }]);
@@ -369,8 +383,8 @@ export function AssistenteOrbita({ organizacaoId, fetchWithAuth }: Props) {
               </button>
             ))}
             {turnos.map((turno, indice) => (
-              <CartaoDoTurno key={indice} turno={turno} indice={indice} carregando={carregando}
-                acoes={{ alternarCandidato, escolher, descartarEscolha, confirmar, cancelar }} />
+              <CartaoDoTurno key={indice} turno={turno} indice={indice} carregando={carregando} ultimo={indice === turnos.length - 1}
+                acoes={{ alternarCandidato, escolher, descartarEscolha, confirmar, cancelar, responder: texto => { void perguntar(texto); } }} />
             ))}
             {carregando && <output>Processando… Aguarde a conferência dos produtos.</output>}
           </div>

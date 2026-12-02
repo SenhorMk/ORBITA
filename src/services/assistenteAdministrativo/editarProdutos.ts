@@ -125,9 +125,11 @@ class EdicaoDeProdutos {
      * o modelo só informa o trecho e o substituto. Até 20 por prévia: depois de
      * confirmar, o mesmo pedido encontra só os que ainda têm o trecho.
      */
-    async proporTrocaNoNome(scope: VerifiedOrganizationScope, intencao: IntencaoTrocarNoNome, pergunta: string): Promise<RespostaEdicao> {
+    async proporTrocaNoNome(scope: VerifiedOrganizationScope, intencao: IntencaoTrocarNoNome, mensagem: string, anteriores: readonly string[] = []): Promise<RespostaEdicao> {
       const portas = this.portas;
       if (!escopoTemCapacidade(scope, 'organization:manage')) return negada;
+      // O pedido pode ter sido explicado em mais de uma mensagem ("…no nome dos rapés" → "isso, por traço").
+      const pergunta = [...anteriores, mensagem].join('\n');
       const literal = normalizar(pergunta);
       // O trecho procurado precisa estar escrito; o substituto pode ser descrito ("traço com espaços"),
       // mas letras e números dele também precisam estar na frase. A prévia mostra o resultado exato.

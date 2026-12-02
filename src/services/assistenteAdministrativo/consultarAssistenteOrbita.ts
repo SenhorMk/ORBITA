@@ -3,7 +3,7 @@ import { z } from 'zod';
 import { apenasVendasAtivas } from '@/lib/metricas/vendasAtivas';
 import type { leiturasDoAssistente } from '@/repositories/leiturasDoAssistenteOrbita';
 import { responderConsultaDeEstoque } from './responderConsultaDeEstoque';
-import type { FerramentaAssistente, PeriodoAssistente, RespostaAssistente } from './contratoAssistenteOrbita';
+import type { AssuntoDoEsclarecimento, FerramentaAssistente, PeriodoAssistente, RespostaAssistente } from './contratoAssistenteOrbita';
 
 type LerEstoque = Parameters<typeof responderConsultaDeEstoque>[2];
 type Leituras = ReturnType<typeof leiturasDoAssistente>;
@@ -71,6 +71,24 @@ function ranking(itens: Awaited<ReturnType<Leituras['itensDasVendas']>>, ordenar
 export const MENSAGEM_ESCLARECER = 'Não consegui identificar o pedido. Para consultar, indique o período, o produto (nome ou SKU) '
   + 'ou o número do pedido. Para alterar estoque, cite cada produto e a quantidade, por exemplo: '
   + '"adicione 5 no SKU X, retire 2 do SKU Y e deixe o SKU Z em 10". Para nome, diga "mude o nome do SKU X para Y".';
+
+/** Pergunta de volta do assunto certo, com exemplos de um clique (o texto genérico fica só para "outro"). */
+const ESCLARECIMENTOS: Record<AssuntoDoEsclarecimento, { mensagem: string; sugestoes: string[] }> = {
+  pedidos: { mensagem: 'Qual pedido e o que fazer com ele?', sugestoes: ['mude todos os pedidos em aberto para atendido', 'qual o rastreio do pedido 34?'] },
+  estoque: {
+    mensagem: 'Para alterar estoque, cite cada produto e a quantidade, por exemplo: "adicione 5 no SKU X, retire 2 do SKU Y e deixe o SKU Z em 10".',
+    sugestoes: ['quais produtos estão com estoque baixo?'],
+  },
+  produtos: { mensagem: 'Qual produto e o que mudar nele?', sugestoes: ['troque ":" por " - " em todos os produtos', 'quais produtos estão com estoque baixo?'] },
+  contatos: { mensagem: 'Qual o nome do contato e se é pessoa física ou jurídica?', sugestoes: [] },
+  vendas: { mensagem: 'De qual período?', sugestoes: ['quanto vendemos nos últimos 7 dias?', 'quanto vendemos nos últimos 30 dias?'] },
+  outro: { mensagem: MENSAGEM_ESCLARECER, sugestoes: [] },
+};
+
+function esclarecer(assunto: AssuntoDoEsclarecimento, pergunta: string): RespostaAssistente {
+  const base = ESCLARECIMENTOS[assunto];
+  return { mensagem: pergunta.trim() || base.mensagem, sugestoes: base.sugestoes.length ? base.sugestoes : undefined };
+}
 
 /** O assistente prepara ações com prévia e confirmação; o que ainda não foi ligado fica nos painéis. */
 export const MENSAGEM_FORA_DO_ESCOPO = 'Posso consultar vendas, produtos, estoque, pedidos e rastreio, e preparar para você confirmar: '
@@ -187,7 +205,7 @@ export async function consultarAssistente(
     case 'sem_fonte_procura':
       return { mensagem: 'O ORBITA não tem uma fonte de buscas ou interesse validada para calcular produtos mais procurados. Posso consultar os mais vendidos.' };
     case 'esclarecer':
-      return { mensagem: MENSAGEM_ESCLARECER };
+      return esclarecer(ferramenta.assunto, ferramenta.pergunta);
     case 'fora_do_escopo':
       return { mensagem: MENSAGEM_FORA_DO_ESCOPO };
   }
