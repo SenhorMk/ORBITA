@@ -129,7 +129,7 @@ describe('trava de estoque relativo', () => {
     'Diminua o estoque do Rapé em 1', 'Retire 4 do estoque', 'Baixe 2 unidades do Rapé', 'Coloque mais 3 no Rapé',
     'Reponha 10 unidades do Rapé', 'Tire 1 do estoque do Rapé',
   ])('"%s" vira esclarecer', (pergunta) => {
-    expect(aplicarTravaDeEstoqueRelativo(editar, pergunta)).toEqual({ acao: 'esclarecer' });
+    expect(aplicarTravaDeEstoqueRelativo(editar, pergunta)).toEqual({ acao: 'esclarecer', assunto: 'estoque', pergunta: '' });
   });
 
   it.each(['Defina o estoque do Rapé para 3', 'Altere o estoque do Rapé Sansara para 10 unidades', 'Zere o estoque do Rapé'])(

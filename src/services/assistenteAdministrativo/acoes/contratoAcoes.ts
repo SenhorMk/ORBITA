@@ -17,8 +17,8 @@ export const intencaoSituacaoDePedidos = z.object({
   numeros: z.array(z.string().regex(/^\d{1,18}$/u)).max(50),
   /** Situação atual citada ("em aberto", "pendente"...), ou vazio. */
   situacaoAtual: z.string().trim().max(60),
-  /** Situação desejada, como o usuário escreveu ("entregue", "atendido"...). */
-  novaSituacao: texto(60),
+  /** Situação desejada, como o usuário escreveu ("entregue", "atendido"...); vazio = ainda não disse. */
+  novaSituacao: z.string().trim().max(60),
 }).strict();
 export type IntencaoSituacaoDePedidos = z.infer<typeof intencaoSituacaoDePedidos>;
 

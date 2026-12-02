@@ -28,10 +28,12 @@ export type PeriodoAssistente = z.infer<typeof periodo>;
 const referencia = z.string().trim().min(1).max(120);
 const idPedido = z.string().regex(/^\d{1,18}$/u);
 
-/** A Groq aceita anyOf, emitido por z.union. Cada alternativa tem campos e discriminantes próprios. */
-export const ferramentaAssistente = z.union([
-  pedidoEdicao,
-  pedidoEstoqueEmLote,
+/** Assunto de um pedido incompleto, para a pergunta de volta ser do assunto certo (e não sempre sobre estoque). */
+export const assuntoDoEsclarecimento = z.enum(['pedidos', 'estoque', 'produtos', 'contatos', 'vendas', 'outro']);
+export type AssuntoDoEsclarecimento = z.infer<typeof assuntoDoEsclarecimento>;
+
+/** Ações e consultas com o mesmo formato no contrato interno e no esquema enviado ao modelo. */
+const alternativasComuns = [
   intencaoTrocarNoNome,
   intencaoCriarContato,
   intencaoSituacaoDePedidos,
@@ -41,8 +43,13 @@ export const ferramentaAssistente = z.union([
   z.object({ acao: z.literal('estoque_baixo'), limite: z.number().int().min(0).max(50) }).strict(),
   z.object({ acao: z.literal('consultar_pedido'), referencia: idPedido, por: z.enum(['numero', 'bling']) }).strict(),
   z.object({ acao: z.literal('consultar_rastreamento'), referencia: idPedido, por: z.enum(['numero', 'bling']) }).strict(),
-  z.object({ acao: z.enum(['sem_fonte_procura', 'esclarecer', 'fora_do_escopo']) }).strict(),
-]);
+  /** `pergunta`: a pergunta curta que falta fazer ao usuário (texto exibido, sem autoridade). */
+  z.object({ acao: z.literal('esclarecer'), assunto: assuntoDoEsclarecimento, pergunta: z.string().trim().max(300) }).strict(),
+  z.object({ acao: z.enum(['sem_fonte_procura', 'fora_do_escopo']) }).strict(),
+] as const;
+
+/** A Groq aceita anyOf, emitido por z.union. Cada alternativa tem campos e discriminantes próprios. */
+export const ferramentaAssistente = z.union([pedidoEdicao, pedidoEstoqueEmLote, ...alternativasComuns]);
 
 export type FerramentaAssistente = z.infer<typeof ferramentaAssistente>;
 
@@ -66,16 +73,7 @@ export const ferramentaDoModelo = z.union([
   z.object({ acao: z.literal('editar_nome'), ...seletorDeEdicao, valor: textoDeEdicao.max(120) }).strict(),
   z.object({ acao: z.literal('editar_descricao'), ...seletorDeEdicao, valor: textoDeEdicao }).strict(),
   estoqueEmLoteDoModelo,
-  intencaoTrocarNoNome,
-  intencaoCriarContato,
-  intencaoSituacaoDePedidos,
-  z.object({ acao: z.literal('vendas_do_periodo'), periodo }).strict(),
-  z.object({ acao: z.literal('produtos_mais_vendidos'), periodo, ordenar: z.enum(['quantidade', 'valor']) }).strict(),
-  z.object({ acao: z.literal('consultar_estoque'), referencia }).strict(),
-  z.object({ acao: z.literal('estoque_baixo'), limite: z.number().int().min(0).max(50) }).strict(),
-  z.object({ acao: z.literal('consultar_pedido'), referencia: idPedido, por: z.enum(['numero', 'bling']) }).strict(),
-  z.object({ acao: z.literal('consultar_rastreamento'), referencia: idPedido, por: z.enum(['numero', 'bling']) }).strict(),
-  z.object({ acao: z.enum(['sem_fonte_procura', 'esclarecer', 'fora_do_escopo']) }).strict(),
+  ...alternativasComuns,
 ]);
 export type FerramentaDoModelo = z.infer<typeof ferramentaDoModelo>;
 
@@ -94,6 +92,8 @@ export const respostaAssistenteSchema = z.object({
   mensagem: z.string(), fonte: z.string().optional(), detalhes: z.array(z.string()).readonly().optional(),
   proposta: propostaEdicao.optional(), resultados: z.array(resultadoEdicao).readonly().optional(),
   emAndamento: z.boolean().optional(), escolha: escolhaEdicao.optional(),
+  /** Respostas prontas para um clique: cada uma é enviada como a próxima mensagem do usuário. */
+  sugestoes: z.array(z.string().trim().min(4).max(300)).max(8).readonly().optional(),
   acao: propostaAcao.optional(), resultadosAcao: z.array(resultadoAcao).readonly().optional(),
 }).strict();
 /** Resposta de consulta, prévia ou recibo do assistente autenticado. */
