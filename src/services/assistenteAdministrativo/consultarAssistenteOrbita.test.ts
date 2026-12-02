@@ -118,7 +118,8 @@ describe('mensagens de orientação do Assistente ORBITA', () => {
 
   it('fora do escopo não diz mais que toda alteração é só pelo painel', async () => {
     const r = await consultarAssistente({ acao: 'fora_do_escopo' }, 'Exclua o pedido 1', hoje, dependencias());
-    expect(r.mensagem).toContain('preparar alterações de estoque, nome ou descrição');
+    expect(r.mensagem).toContain('estoque, nome e descrição de produtos');
+    expect(r.mensagem).toContain('cadastro de contatos e mudança de situação de pedidos');
     expect(r.mensagem).toContain('Para outras alterações, use o painel correspondente');
   });
 });

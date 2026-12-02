@@ -5,6 +5,7 @@ import {
   type RespostaEdicao, type ResultadoEdicao,
 } from './edicaoDeProdutosContract';
 import { decidirProduto, ranquearProdutos } from './rankingDeProdutos';
+import type { IntencaoTrocarNoNome } from './acoes/contratoAcoes';
 
 /** Falhas esperadas das portas são valores; nenhuma mensagem externa chega ao painel. */
 export type Disponivel<T> = { readonly _tag: 'ok'; readonly valor: T } | { readonly _tag: 'indisponivel' };
@@ -40,6 +41,11 @@ export interface PortasDeEdicao {
 
 function normalizar(texto: string) {
   return texto.normalize('NFD').replace(/\p{M}/gu, '').toLocaleLowerCase('pt-BR');
+}
+
+/** Troca todas as ocorrências e arruma espaços repetidos ("Nome: X" → "Nome - X", nunca "Nome -  X"). */
+export function trocarTrecho(nome: string, procurar: string, substituir: string): string {
+  return nome.split(procurar).join(substituir).replace(/\s{2,}/gu, ' ').trim();
 }
 
 const indisponivel: RespostaEdicao = { mensagem: 'Não foi possível preparar a alteração. Nenhum comando foi enviado ao Bling.' };
@@ -111,6 +117,57 @@ class EdicaoDeProdutos {
       if (produtos._tag !== 'ok') return indisponivel;
       if (produtos.valor.length !== unicos.size) return { mensagem: 'Algum produto escolhido não está mais ativo nesta organização. Faça o pedido de novo.' };
       return this.montarPrevia(scope, produtos.valor, parsed.data);
+    }
+
+    /**
+     * Troca um trecho no nome de vários produtos ("troque ':' por ' - ' em todos").
+     * O novo nome é calculado no servidor a partir do nome ATUAL lido no Bling;
+     * o modelo só informa o trecho e o substituto. Até 20 por prévia: depois de
+     * confirmar, o mesmo pedido encontra só os que ainda têm o trecho.
+     */
+    async proporTrocaNoNome(scope: VerifiedOrganizationScope, intencao: IntencaoTrocarNoNome, pergunta: string): Promise<RespostaEdicao> {
+      const portas = this.portas;
+      if (!escopoTemCapacidade(scope, 'organization:manage')) return negada;
+      const literal = normalizar(pergunta);
+      // O trecho procurado precisa estar escrito; o substituto pode ser descrito ("traço com espaços"),
+      // mas letras e números dele também precisam estar na frase. A prévia mostra o resultado exato.
+      const letrasDoSubstituto = normalizar(intencao.substituir).match(/[\p{L}\d]+/gu) ?? [];
+      if (!pergunta.includes(intencao.procurar) && !literal.includes(normalizar(intencao.procurar))) {
+        return { mensagem: 'Escreva o trecho que deve ser trocado entre aspas, por exemplo: troque ":" por " - " em todos os produtos.' };
+      }
+      if (letrasDoSubstituto.some(p => !literal.includes(p)) || (intencao.filtro && !literal.includes(normalizar(intencao.filtro)))) {
+        return { mensagem: 'Informe o trecho, o substituto e (se quiser) quais produtos, literalmente.' };
+      }
+      if (intencao.procurar === intencao.substituir) return { mensagem: 'O trecho e o substituto são iguais; nada a trocar.' };
+      const catalogo = await portas.catalogo(scope);
+      if (catalogo._tag !== 'ok') return indisponivel;
+      const filtro = normalizar(intencao.filtro);
+      const comTrecho = catalogo.valor
+        .filter(p => p.nome.includes(intencao.procurar))
+        .filter(p => !filtro || normalizar(p.nome).includes(filtro) || normalizar(p.categoria ?? '') === filtro)
+        .sort((a, b) => a.nome.localeCompare(b.nome, 'pt-BR'));
+      if (!comTrecho.length) return { mensagem: 'Nenhum produto ativo tem "' + intencao.procurar + '" no nome' + (filtro ? ' com esse filtro' : '') + '. Nada a alterar.' };
+      const itens: ItemEdicao[] = [];
+      const limite = portas.agora() + 230_000;
+      for (const produto of comTrecho) {
+        if (itens.length >= 20) break;
+        if (portas.agora() >= limite || !/^\d{1,15}$/u.test(produto.blingId)) return indisponivel;
+        const remoto = await portas.ler(produto.blingId, 'nome');
+        if (remoto._tag !== 'ok') return indisponivel;
+        const novo = trocarTrecho(remoto.valor.nome, intencao.procurar, intencao.substituir);
+        if (novo === remoto.valor.nome) continue;
+        if (!novo || novo.length > 120) return { mensagem: 'O novo nome de "' + remoto.valor.nome + '" ficaria vazio ou com mais de 120 caracteres. Nada foi alterado.' };
+        itens.push({ produtoId: produto.id, blingId: produto.blingId, nome: remoto.valor.nome, codigo: produto.codigo, campo: 'nome', anterior: remoto.valor.nome, valor: novo });
+      }
+      if (!itens.length) return { mensagem: 'No Bling, esses nomes já não têm "' + intencao.procurar + '". Sincronize o catálogo e tente de novo.' };
+      const salva = await portas.guardar(scope, { itens, deposito: null });
+      if (salva._tag !== 'ok') return indisponivel;
+      const restantes = comTrecho.length - itens.length;
+      return {
+        mensagem: 'Confira os nomes novos. O Bling só será alterado após sua confirmação.'
+          + (restantes > 0 ? ' Esta prévia tem ' + itens.length + ' de ' + comTrecho.length + ' produtos; depois de confirmar, repita o pedido para o próximo lote.' : ''),
+        proposta: salva.valor,
+      };
     }
 
     /** Lê o valor atual no Bling e guarda a proposta; nada é enviado ao Bling aqui. */

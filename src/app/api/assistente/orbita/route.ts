@@ -12,6 +12,9 @@ import { bling } from '@/services/bling';
 import { edicoesDeProdutosDoAssistente } from '@/services/assistenteAdministrativo/adaptadorDeEdicao';
 import { criarEdicaoDeProdutos } from '@/services/assistenteAdministrativo/editarProdutos';
 import { proporEstoqueEmLote } from '@/services/assistenteAdministrativo/estoqueEmLote';
+import { criarAcoesDoPainel } from '@/services/assistenteAdministrativo/acoes/acoesDoPainel';
+import { acoesDoPainelDoAssistente } from '@/services/assistenteAdministrativo/acoes/adaptadorDasAcoes';
+import { rotasDoPainel } from './rotasDoPainel';
 
 /** Lotes possuem leituras e escritas sequenciais com limite por chamada. */
 export const maxDuration = 300;
@@ -60,10 +63,21 @@ export async function POST(request: Request) {
   const sinal = AbortSignal.any([request.signal, AbortSignal.timeout(20_000)]);
   try {
     const ferramenta = await selecionarFerramenta(pergunta, hoje, sinal, historico);
-    if (ferramenta.acao === 'editar_produtos' || ferramenta.acao === 'estoque_em_lote') {
-      if (!escopoTemCapacidade(scope, 'organization:manage')) return responder({ mensagem: 'A alteração de produtos exige permissão de gestão.' }, 403);
-      if (process.env.ORBITA_ASSISTENTE_EDICAO_PRODUTOS_ENABLED !== 'true') return responder({ mensagem: 'A edição de produtos pelo assistente ainda não está habilitada neste ambiente.' }, 503);
+    const altera = ferramenta.acao === 'editar_produtos' || ferramenta.acao === 'estoque_em_lote' || ferramenta.acao === 'trocar_trecho_nome'
+      || ferramenta.acao === 'criar_contato' || ferramenta.acao === 'mudar_situacao_pedidos';
+    if (altera) {
+      if (!escopoTemCapacidade(scope, 'organization:manage')) return responder({ mensagem: 'Alterações pelo assistente exigem permissão de gestão.' }, 403);
+      if (process.env.ORBITA_ASSISTENTE_EDICAO_PRODUTOS_ENABLED !== 'true') return responder({ mensagem: 'As alterações pelo assistente ainda não estão habilitadas neste ambiente.' }, 503);
+    }
+    if (ferramenta.acao === 'criar_contato' || ferramenta.acao === 'mudar_situacao_pedidos') {
+      const acoes = criarAcoesDoPainel(acoesDoPainelDoAssistente(supabaseServer, bling.forVerifiedOrganization(scope), scope, request, rotasDoPainel));
+      return responder(ferramenta.acao === 'criar_contato'
+        ? await acoes.proporContato(scope, ferramenta, pergunta)
+        : await acoes.proporSituacao(scope, ferramenta, pergunta));
+    }
+    if (ferramenta.acao === 'editar_produtos' || ferramenta.acao === 'estoque_em_lote' || ferramenta.acao === 'trocar_trecho_nome') {
       const portas = edicoesDeProdutosDoAssistente(supabaseServer, bling.forVerifiedOrganization(scope));
+      if (ferramenta.acao === 'trocar_trecho_nome') return responder(await criarEdicaoDeProdutos(portas).proporTrocaNoNome(scope, ferramenta, pergunta));
       return responder(ferramenta.acao === 'estoque_em_lote'
         ? await proporEstoqueEmLote(portas, scope, ferramenta, pergunta, anteriores)
         : await criarEdicaoDeProdutos(portas).propor(scope, ferramenta, pergunta, anteriores));
