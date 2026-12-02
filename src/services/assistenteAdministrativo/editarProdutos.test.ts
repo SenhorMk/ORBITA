@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import type { VerifiedOrganizationScope } from '@/lib/verifiedOrganizationScope';
-import { criarEdicaoDeProdutos, type PortasDeEdicao } from './editarProdutos';
+import { criarEdicaoDeProdutos, trocarTrecho, type PortasDeEdicao } from './editarProdutos';
 
 const scope = { organizationId: 'org-a', actorId: 'ator-a', role: 'admin' } as VerifiedOrganizationScope;
 const produto = { id: '11111111-1111-4111-8111-111111111111', blingId: '123', nome: 'Rapé A', codigo: 'RAP-1' };
@@ -222,5 +222,47 @@ describe('edição pelo assistente: proposta → confirmação → resultado', (
     const membro = { ...scope, role: 'member' } as VerifiedOrganizationScope;
     expect((await a.servico.proporEscolhidos(membro, pedido, [cravo15.id])).proposta).toBeUndefined();
     expect(a.envios).toEqual([]);
+  });
+});
+
+describe('trocar um trecho do nome em vários produtos', () => {
+  const pedir = (procurar: string, substituir: string, filtro = '') => ({ acao: 'trocar_trecho_nome' as const, procurar, substituir, filtro });
+  function comNomesDoBling(a: ReturnType<typeof ambiente>) {
+    const nomes = new Map(catalogoBase.map(p => [p.blingId, p.nome]));
+    a.portas.ler = async id => ok({ nome: nomes.get(id) ?? '', descricao: '', estoque: null });
+    return a;
+  }
+
+  it('calcula cada nome novo a partir do nome do Bling, sem espaço duplicado, e só escreve ao confirmar', async () => {
+    const a = comNomesDoBling(ambiente());
+    const previa = await a.servico.proporTrocaNoNome(scope, pedir(':', ' - '),
+      'altere em todos os produtos que tenham ":" (dois pontos) para um "-" (traço) e com espaço entre eles');
+    expect(previa.proposta?.itens.map(i => [i.anterior, i.valor])).toEqual([
+      ['Rapé 15ml Nome:Cacau', 'Rapé 15ml Nome - Cacau'],
+      ['Rapé 15ml Nome:Cravo', 'Rapé 15ml Nome - Cravo'],
+      ['Rapé 20ml Nome:Cravo', 'Rapé 20ml Nome - Cravo'],
+    ]);
+    expect(a.envios).toEqual([]);
+    const r = await a.servico.confirmar(scope, previa.proposta!.chave);
+    expect(r.resultados?.every(x => x.estado === 'aplicado')).toBe(true);
+    expect(a.envios).toHaveLength(3);
+  });
+
+  it('filtra por parte do nome e recusa trecho que não está na frase', async () => {
+    const a = comNomesDoBling(ambiente());
+    const cravo = await a.servico.proporTrocaNoNome(scope, pedir(':', ' - ', 'cravo'), 'troque ":" por " - " nos rapés de cravo');
+    expect(cravo.proposta?.itens).toHaveLength(2);
+    const inventado = await a.servico.proporTrocaNoNome(scope, pedir(';', ' - '), 'troque ":" por " - " em todos');
+    expect(inventado.proposta).toBeUndefined();
+  });
+
+  it('não aceita substituto com palavras que a pessoa não escreveu', async () => {
+    const a = comNomesDoBling(ambiente());
+    const resposta = await a.servico.proporTrocaNoNome(scope, pedir(':', ' Sabor '), 'troque ":" por traço em todos');
+    expect(resposta.proposta).toBeUndefined();
+  });
+
+  it('trocarTrecho arruma espaços', () => {
+    expect(trocarTrecho('A: B:C', ':', ' - ')).toBe('A - B - C');
   });
 });

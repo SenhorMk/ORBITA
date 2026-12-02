@@ -105,6 +105,39 @@ function PreviaDeAlteracao({ proposta, confirmacaoIniciada, carregando, onConfir
   );
 }
 
+type Acao = NonNullable<RespostaAssistente['acao']>;
+
+const estadosDaAcao = {
+  aplicado: 'Feito',
+  ja_estava: 'Já estava assim; nada enviado',
+  recusado: 'Recusado',
+  indeterminado: 'Resultado desconhecido; confira no Bling antes de repetir',
+  nao_enviado: 'Não enviado',
+} as const;
+
+/** Prévia assinada pelo servidor de uma ação do painel (pedidos, contatos...). */
+function PreviaDeAcao({ acao, carregando, onConfirmar, onCancelar }: {
+  readonly acao: Acao; readonly carregando: boolean; readonly onConfirmar: () => void; readonly onCancelar: () => void;
+}) {
+  return (
+    <section aria-label="Prévia da ação" className="space-y-2">
+      <p className="font-semibold">{acao.titulo}</p>
+      <p>Válida até {new Date(acao.expiraEm).toLocaleTimeString('pt-BR')}.</p>
+      {acao.avisos.map((aviso, i) => <p key={i} role="note" className="rounded border p-2" style={{ borderColor: 'var(--line)' }}>{aviso}</p>)}
+      <ul className="space-y-1">
+        {acao.itens.map(item => <li key={item.ref} className="rounded border p-2" style={{ borderColor: 'var(--line)' }}>
+          <p>{item.rotulo}</p>
+          {(item.de !== undefined || item.para !== undefined) && <p>{item.de !== undefined ? item.de + ' → ' : ''}{item.para}</p>}
+        </li>)}
+      </ul>
+      <div className="flex gap-2">
+        <button type="button" className="orbita-chip" disabled={carregando} onClick={onConfirmar}>Confirmar</button>
+        <button type="button" className="orbita-chip" disabled={carregando} onClick={onCancelar}>Cancelar</button>
+      </div>
+    </section>
+  );
+}
+
 interface AcoesDoTurno {
   readonly alternarCandidato: (indice: number, produtoId: string) => void;
   readonly escolher: (indice: number) => void;
@@ -137,6 +170,11 @@ function CartaoDoTurno({ turno, indice, carregando, acoes }: {
           {resposta.resultados && <ul className="space-y-1">
             {resposta.resultados.map(resultado => <li key={resultado.produtoId}>{resultado.nome}: {estadosDoResultado[resultado.estado]}.</li>)}
           </ul>}
+          {resposta.acao && <PreviaDeAcao acao={resposta.acao} carregando={carregando}
+            onConfirmar={() => acoes.confirmar(indice)} onCancelar={() => acoes.cancelar(indice)} />}
+          {resposta.resultadosAcao && <ul className="space-y-1">
+            {resposta.resultadosAcao.map(r => <li key={r.ref}>{r.rotulo}: {estadosDaAcao[r.estado]}{r.detalhe ? ' — ' + r.detalhe : ''}.</li>)}
+          </ul>}
           {turno.chave && <p className="text-xs">Confirmação: {turno.chave}</p>}
         </>
       )}
@@ -163,7 +201,7 @@ function CampoDePergunta({ campoId, texto, setTexto, temProposta, carregando, on
             if (e.key === 'Enter' && !e.shiftKey && !e.nativeEvent.isComposing) { e.preventDefault(); e.currentTarget.form?.requestSubmit(); }
           }}
           maxLength={4500}
-          placeholder={temProposta ? 'Escreva "confirmo" ou "cancelar", ou use os botões' : 'Consulte dados ou peça uma alteração de produto'}
+          placeholder={temProposta ? 'Escreva "confirmo" ou "cancelar", ou use os botões' : 'Consulte dados ou peça uma alteração'}
           className="w-full rounded-lg border bg-transparent px-2 py-2" style={{ borderColor: 'var(--line)' }} />
       </div>
       <button type="submit" disabled={carregando || !podeEnviar} aria-label="Enviar pergunta" className="orbita-chip p-2">
@@ -181,9 +219,34 @@ export function AssistenteOrbita({ organizacaoId, fetchWithAuth }: Props) {
   const [texto, setTexto] = useState('');
   const [turnos, setTurnos] = useState<Turno[]>([]);
   const [carregando, setCarregando] = useState(false);
-  const temProposta = turnos.some(t => t.resposta?.proposta);
+  const temProposta = turnos.some(t => t.resposta?.proposta || t.resposta?.acao);
+
+  /**
+   * Confirma uma ação assinada. Sem repetição automática: se a resposta não
+   * chegar, a prévia sai da tela e a pessoa confere no painel (um contato não
+   * pode ser criado duas vezes por um segundo clique).
+   */
+  async function confirmarAcao(indice: number, acao: Acao) {
+    setCarregando(true);
+    try {
+      const { ok, dados } = await postarAssistente(fetchWithAuth, '/api/assistente/orbita/acao/confirmar',
+        { token: acao.token, organizacaoEsperada: organizacaoId });
+      setTurnos(anteriores => anteriores.map((turno, i) => i !== indice ? turno
+        : ok ? { pergunta: turno.pergunta, resposta: dados, confirmacaoIniciada: true }
+          : { pergunta: turno.pergunta, resposta: { mensagem: acao.titulo }, falha: dados.mensagem }));
+    } catch {
+      setTurnos(anteriores => anteriores.map((turno, i) => i !== indice ? turno : {
+        pergunta: turno.pergunta, resposta: { mensagem: acao.titulo },
+        falha: 'A resposta da confirmação não chegou. Confira no painel se a ação foi feita antes de pedir de novo.',
+      }));
+    } finally {
+      setCarregando(false);
+    }
+  }
 
   async function confirmar(indice: number) {
+    const acao = turnos[indice].resposta?.acao;
+    if (acao) { if (!carregando) await confirmarAcao(indice, acao); return; }
     const proposta = turnos[indice].resposta?.proposta;
     if (!proposta || carregando) return;
     setCarregando(true);
@@ -258,7 +321,7 @@ export function AssistenteOrbita({ organizacaoId, fetchWithAuth }: Props) {
     if (carregando) return;
     if (temProposta) {
       // Com uma prévia pendente, só "confirmo" ou "cancelar" digitados (ou os botões) seguem.
-      const indice = turnos.findLastIndex(t => t.resposta?.proposta);
+      const indice = turnos.findLastIndex(t => t.resposta?.proposta || t.resposta?.acao);
       if (indice >= 0 && CONFIRMAR_DIGITADO.test(pergunta)) { setTexto(''); void confirmar(indice); return; }
       if (indice >= 0 && CANCELAR_DIGITADO.test(pergunta) && !turnos[indice].confirmacaoIniciada) { setTexto(''); cancelar(indice); return; }
       return;

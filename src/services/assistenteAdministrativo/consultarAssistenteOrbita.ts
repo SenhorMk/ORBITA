@@ -72,9 +72,10 @@ export const MENSAGEM_ESCLARECER = 'Não consegui identificar o pedido. Para con
   + 'ou o número do pedido. Para alterar estoque, cite cada produto e a quantidade, por exemplo: '
   + '"adicione 5 no SKU X, retire 2 do SKU Y e deixe o SKU Z em 10". Para nome, diga "mude o nome do SKU X para Y".';
 
-/** O assistente prepara edições de estoque, nome e descrição (com confirmação); o resto fica nos painéis. */
-export const MENSAGEM_FORA_DO_ESCOPO = 'Posso consultar vendas, produtos, estoque, pedidos e rastreio, e preparar alterações de estoque, '
-  + 'nome ou descrição de produtos para você confirmar. Para outras alterações, use o painel correspondente.';
+/** O assistente prepara ações com prévia e confirmação; o que ainda não foi ligado fica nos painéis. */
+export const MENSAGEM_FORA_DO_ESCOPO = 'Posso consultar vendas, produtos, estoque, pedidos e rastreio, e preparar para você confirmar: '
+  + 'estoque, nome e descrição de produtos (inclusive trocar um trecho do nome em vários), cadastro de contatos e mudança de situação de pedidos. '
+  + 'Para outras alterações, use o painel correspondente.';
 
 export async function consultarAssistente(
   ferramenta: FerramentaAssistente, pergunta: string, hoje: string, deps: Dependencias, anteriores: readonly string[] = [],
@@ -84,6 +85,9 @@ export async function consultarAssistente(
   switch (ferramenta.acao) {
     case 'editar_produtos':
     case 'estoque_em_lote':
+    case 'trocar_trecho_nome':
+    case 'criar_contato':
+    case 'mudar_situacao_pedidos':
       return { mensagem: 'A prévia de edição deve ser preparada pelo fluxo administrativo autenticado.' };
     case 'vendas_do_periodo':
     case 'produtos_mais_vendidos': {

@@ -1,6 +1,9 @@
 import { z } from 'zod';
 import { escolhaEdicao, pedidoEdicao, propostaEdicao, resultadoEdicao } from './edicaoDeProdutosContract';
 import { estoqueEmLoteDoModelo, pedidoEstoqueEmLote } from './estoqueEmLoteContract';
+import {
+  intencaoCriarContato, intencaoSituacaoDePedidos, intencaoTrocarNoNome, propostaAcao, resultadoAcao,
+} from './acoes/contratoAcoes';
 
 /** Memória curta: as últimas trocas da conversa, já cortadas pelo navegador. É texto do usuário, nunca autoridade. */
 export const LIMITES_DO_HISTORICO = { turnos: 6, pergunta: 500, resposta: 1500 } as const;
@@ -29,6 +32,9 @@ const idPedido = z.string().regex(/^\d{1,18}$/u);
 export const ferramentaAssistente = z.union([
   pedidoEdicao,
   pedidoEstoqueEmLote,
+  intencaoTrocarNoNome,
+  intencaoCriarContato,
+  intencaoSituacaoDePedidos,
   z.object({ acao: z.literal('vendas_do_periodo'), periodo }).strict(),
   z.object({ acao: z.literal('produtos_mais_vendidos'), periodo, ordenar: z.enum(['quantidade', 'valor']) }).strict(),
   z.object({ acao: z.literal('consultar_estoque'), referencia }).strict(),
@@ -60,6 +66,9 @@ export const ferramentaDoModelo = z.union([
   z.object({ acao: z.literal('editar_nome'), ...seletorDeEdicao, valor: textoDeEdicao.max(120) }).strict(),
   z.object({ acao: z.literal('editar_descricao'), ...seletorDeEdicao, valor: textoDeEdicao }).strict(),
   estoqueEmLoteDoModelo,
+  intencaoTrocarNoNome,
+  intencaoCriarContato,
+  intencaoSituacaoDePedidos,
   z.object({ acao: z.literal('vendas_do_periodo'), periodo }).strict(),
   z.object({ acao: z.literal('produtos_mais_vendidos'), periodo, ordenar: z.enum(['quantidade', 'valor']) }).strict(),
   z.object({ acao: z.literal('consultar_estoque'), referencia }).strict(),
@@ -85,6 +94,7 @@ export const respostaAssistenteSchema = z.object({
   mensagem: z.string(), fonte: z.string().optional(), detalhes: z.array(z.string()).readonly().optional(),
   proposta: propostaEdicao.optional(), resultados: z.array(resultadoEdicao).readonly().optional(),
   emAndamento: z.boolean().optional(), escolha: escolhaEdicao.optional(),
+  acao: propostaAcao.optional(), resultadosAcao: z.array(resultadoAcao).readonly().optional(),
 }).strict();
 /** Resposta de consulta, prévia ou recibo do assistente autenticado. */
 export type RespostaAssistente = z.infer<typeof respostaAssistenteSchema>;
