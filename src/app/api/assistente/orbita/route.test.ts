@@ -2,17 +2,18 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 const mocks = vi.hoisted(() => ({
   scope: vi.fn(), capacidade: vi.fn(), selecionar: vi.fn(), consultar: vi.fn(),
-  limite: vi.fn(), consultaLocal: vi.fn(), agente: vi.fn(),
+  limite: vi.fn(), consultaLocal: vi.fn(), agente: vi.fn(), falha: vi.fn(),
 }));
 vi.mock('@/lib/requestOrganizationContext', () => ({ resolveVerifiedOrganizationScope: mocks.scope }));
 vi.mock('@/lib/verifiedOrganizationScope', () => ({ escopoTemCapacidade: mocks.capacidade }));
 vi.mock('@/lib/supabaseServer', () => ({ supabaseServer: {} }));
 vi.mock('@/lib/rateLimitStore', () => ({ createSupabaseRateLimitStore: () => ({ consume: mocks.limite }) }));
-vi.mock('@/services/assistenteAdministrativo/selecionarFerramenta', () => ({ selecionarFerramenta: mocks.selecionar }));
+vi.mock('@/services/assistenteAdministrativo/selecionarFerramenta', () => ({ selecionarFerramenta: mocks.selecionar, limiteDoProvedor: (e: unknown) => e instanceof Error && e.message === '429' }));
+vi.mock('@/lib/observability/falhaInterna', () => ({ registrarFalhaInterna: mocks.falha }));
 vi.mock('@/services/assistenteAdministrativo/consultarAssistenteOrbita', () => ({ consultarAssistente: mocks.consultar }));
-vi.mock('@/repositories/leiturasDoAssistenteOrbita', () => ({ leiturasDoAssistente: mocks.consultaLocal }));
+vi.mock('@/repositories/leiturasDoAssistenteOrbita', () => ({ leiturasDoAssistente: mocks.consultaLocal, IntervaloComMuitosRegistros: class extends Error {} }));
 vi.mock('@/services/bling', () => ({ bling: { forVerifiedOrganization: () => ({}) } }));
-vi.mock('@/services/assistenteAdministrativo/agente/agenteDoAssistente', () => ({ executarAgente: mocks.agente }));
+vi.mock('@/services/assistenteAdministrativo/agente/agenteDoAssistente', () => ({ consultarComAgente: mocks.agente }));
 
 import { POST } from './route';
 
@@ -42,22 +43,31 @@ describe('autorização e limites do Assistente ORBITA', () => {
     expect(mocks.consultaLocal).toHaveBeenCalledWith(expect.anything(), scope, expect.any(AbortSignal));
   });
 
-  it('a decisão do agente dispensa o seletor e o que ele leu entra como contexto verificado', async () => {
-    mocks.agente.mockResolvedValue({ ferramenta: { acao: 'consultar_pedido', referencia: '34', por: 'numero' }, contextoVerificado: ['34', 'Wagner Cookies'] });
+  it('o que o agente consultou vai para o seletor e entra como contexto verificado', async () => {
+    mocks.agente.mockResolvedValue({ resumo: 'buscar_pedidos(...) → [{"numero":"34"}]', contextoVerificado: ['34', 'Wagner Cookies'] });
+    mocks.selecionar.mockResolvedValue({ acao: 'consultar_pedido', referencia: '34', por: 'numero' });
     expect((await POST(req(orgA, 'Qual o pedido do Wagner?'))).status).toBe(200);
-    expect(mocks.selecionar).not.toHaveBeenCalled();
+    expect(mocks.selecionar).toHaveBeenCalledWith('Qual o pedido do Wagner?', expect.any(String), expect.any(AbortSignal), [], 'buscar_pedidos(...) → [{"numero":"34"}]');
     expect(mocks.consultar).toHaveBeenCalledWith({ acao: 'consultar_pedido', referencia: '34', por: 'numero' }, 'Qual o pedido do Wagner?',
       expect.any(String), expect.anything(), ['Dados verificados pelo ORBITA: 34 | Wagner Cookies']);
   });
 
-  it('agente com falha cai no seletor de uma etapa; desligado, nem é chamado', async () => {
+  it('agente com falha segue sem consulta; desligado, nem é chamado', async () => {
     mocks.agente.mockRejectedValue(new Error('groq fora'));
     expect((await POST(req())).status).toBe(200);
-    expect(mocks.selecionar).toHaveBeenCalledTimes(1);
+    expect(mocks.selecionar).toHaveBeenCalledWith(expect.any(String), expect.any(String), expect.any(AbortSignal), [], '');
     mocks.agente.mockClear();
     vi.stubEnv('ORBITA_ASSISTENTE_AGENTE_ENABLED', 'false');
     expect((await POST(req())).status).toBe(200);
     expect(mocks.agente).not.toHaveBeenCalled();
+  });
+
+  it('falha da IA é registrada no log; limite por minuto vira mensagem clara', async () => {
+    mocks.selecionar.mockRejectedValue(new Error('429'));
+    const r = await POST(req());
+    expect(r.status).toBe(503);
+    expect((await r.json()).mensagem).toContain('limite de uso por minuto');
+    expect(mocks.falha).toHaveBeenCalledWith('assistente.orbita', expect.any(Error), { organizacaoId: orgA });
   });
 
   it('recusa tenant divergente, sessão sem capacidade e limite atingido sem chamar Groq', async () => {
@@ -86,7 +96,7 @@ describe('autorização e limites do Assistente ORBITA', () => {
       method: 'POST', body: JSON.stringify({ pergunta: 'E do cacau?', organizacaoEsperada: orgA, historico: lista }),
     });
     expect((await POST(comHistorico(historico))).status).toBe(200);
-    expect(mocks.selecionar).toHaveBeenCalledWith('E do cacau?', expect.any(String), expect.any(AbortSignal), [historico[1]]);
+    expect(mocks.selecionar).toHaveBeenCalledWith('E do cacau?', expect.any(String), expect.any(AbortSignal), [historico[1]], '');
     expect(mocks.consultar).toHaveBeenCalledWith(expect.anything(), 'E do cacau?', expect.any(String), expect.anything(), ['Quanto tem do tepi?']);
     expect((await POST(comHistorico(Array.from({ length: 7 }, () => historico[1])))).status).toBe(400);
   });
