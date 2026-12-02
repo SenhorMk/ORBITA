@@ -2,7 +2,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { MockLanguageModelV4 } from 'ai/test';
 import type { VerifiedOrganizationScope } from '@/lib/verifiedOrganizationScope';
 import { criarAcoesDoPainel, type PortasDasAcoes } from '../acoes/acoesDoPainel';
-import { consultarComAgente, MAXIMO_DE_ETAPAS } from './agenteDoAssistente';
+import { consultarComAgente, MAXIMO_DE_ETAPAS, precisaConsultar } from './agenteDoAssistente';
 import type { LeiturasDoAgente } from './leiturasDoAgente';
 
 type Resultado = Awaited<ReturnType<MockLanguageModelV4['doGenerate']>>;
@@ -90,4 +90,19 @@ describe('agente de consulta', () => {
     expect(chamadas).toBe(MAXIMO_DE_ETAPAS);
     expect(consulta?.contextoVerificado).toEqual(['Atendido']);
   });
+});
+
+describe('quando o agente roda', () => {
+  it.each([
+    ['deixa o pedido do Wagner como entregue', true],
+    ['emite a nota do pedido da Maria', true],
+    ['fatura os pedidos do Rafael', true],
+    ['qual foi o último pedido?', true],
+    ['muda o pedido 34 para atendido', false],
+    ['emite a nota fiscal do pedido 34', false],
+    ['mude todos os pedidos em aberto para atendido', false],
+    ['muda o preço do rapé de cacau para 44,90', false],
+    ['exclui o contato Rafael Shuru', false],
+    ['quanto vendemos nos últimos 7 dias?', false],
+  ])('%s → %s', (frase, esperado) => { expect(precisaConsultar(frase)).toBe(esperado); });
 });

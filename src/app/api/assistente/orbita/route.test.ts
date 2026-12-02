@@ -13,7 +13,7 @@ vi.mock('@/lib/observability/falhaInterna', () => ({ registrarFalhaInterna: mock
 vi.mock('@/services/assistenteAdministrativo/consultarAssistenteOrbita', () => ({ consultarAssistente: mocks.consultar }));
 vi.mock('@/repositories/leiturasDoAssistenteOrbita', () => ({ leiturasDoAssistente: mocks.consultaLocal, IntervaloComMuitosRegistros: class extends Error {} }));
 vi.mock('@/services/bling', () => ({ bling: { forVerifiedOrganization: () => ({}) } }));
-vi.mock('@/services/assistenteAdministrativo/agente/agenteDoAssistente', () => ({ consultarComAgente: mocks.agente }));
+vi.mock('@/services/assistenteAdministrativo/agente/agenteDoAssistente', async original => ({ ...await original<object>(), consultarComAgente: mocks.agente }));
 
 import { POST } from './route';
 
@@ -54,11 +54,17 @@ describe('autorização e limites do Assistente ORBITA', () => {
 
   it('agente com falha segue sem consulta; desligado, nem é chamado', async () => {
     mocks.agente.mockRejectedValue(new Error('groq fora'));
-    expect((await POST(req())).status).toBe(200);
+    expect((await POST(req(orgA, 'Qual o pedido do Wagner?'))).status).toBe(200);
+    expect(mocks.agente).toHaveBeenCalled();
     expect(mocks.selecionar).toHaveBeenCalledWith(expect.any(String), expect.any(String), expect.any(AbortSignal), [], '');
     mocks.agente.mockClear();
     vi.stubEnv('ORBITA_ASSISTENTE_AGENTE_ENABLED', 'false');
-    expect((await POST(req())).status).toBe(200);
+    expect((await POST(req(orgA, 'Qual o pedido do Wagner?'))).status).toBe(200);
+    expect(mocks.agente).not.toHaveBeenCalled();
+  });
+
+  it('sem pedido citado pelo cliente, o agente nem roda (economiza a cota de tokens da Groq)', async () => {
+    expect((await POST(req(orgA, 'muda o preço do rapé de cacau para 44,90'))).status).toBe(200);
     expect(mocks.agente).not.toHaveBeenCalled();
   });
 

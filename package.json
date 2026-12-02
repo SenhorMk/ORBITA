@@ -31,6 +31,7 @@
     "test:chatwoot": "node scripts/test-chatwoot-dev.mjs",
     "test:db": "node scripts/test-database-lab.mjs && node scripts/test-database-concurrency.mjs",
     "test:watch": "vitest",
+    "eval:assistente": "vitest run --config vitest.eval.config.ts",
     "e2e": "playwright test",
     "test:helpinfo:visual": "playwright test --config e2e/helpinfo/playwright.config.ts",
     "test:responsividade": "playwright test --config e2e/responsividade/playwright.config.ts",

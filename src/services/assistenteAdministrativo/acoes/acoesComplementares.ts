@@ -57,6 +57,13 @@ const referenciaCitada = (ref: string, conversa: string) => {
   const ditas = new Set(palavras(conversa));
   return palavras(ref).some(p => ditas.has(p));
 };
+/**
+ * Só os candidatos perto do melhor viram botões: palavras comuns ("rapé 15ml
+ * sabores variados") dão pontuação média a quase todo o catálogo, e o que
+ * diferencia ("cacau") é que separa os bons dos demais.
+ */
+const proximosDoMelhor = <T extends { pontuacao: number }>(candidatos: readonly T[]) =>
+  candidatos.filter(c => c.pontuacao >= 0.85 * candidatos[0].pontuacao);
 const dataBr = (iso: string) => iso.split('-').reverse().join('/');
 
 /**
@@ -74,10 +81,13 @@ export class AcoesComplementares {
     if (!catalogo) return indisponivel;
     const decisao = decidirProduto(ranquearProdutos(ref, catalogo));
     if (decisao.tipo === 'nenhum') return { mensagem: 'Não encontrei um produto ativo parecido com "' + ref + '". Confira o nome ou o SKU.' };
-    if (decisao.tipo === 'escolher') return {
-      mensagem: 'Encontrei ' + decisao.total + ' produtos parecidos com "' + ref + '". Qual deles?',
-      sugestoes: decisao.candidatos.map(c => comando(c.produto.codigo || c.produto.nome)),
-    };
+    if (decisao.tipo === 'escolher') {
+      const proximos = proximosDoMelhor(decisao.candidatos);
+      return {
+        mensagem: (proximos.length === 1 ? 'Você quis dizer este produto?' : 'Encontrei ' + proximos.length + ' produtos parecidos com "' + ref + '". Qual deles?'),
+        sugestoes: proximos.map(c => comando(c.produto.codigo || c.produto.nome)),
+      };
+    }
     return decisao.candidato.produto;
   }
 
@@ -161,8 +171,8 @@ export class AcoesComplementares {
     if (decisao.tipo === 'nenhum') return { mensagem: 'Não encontrei um contato parecido com "' + intencao.nome + '".' };
     // Exclusão não se desfaz: só com o nome inteiro coberto e sem empate; senão a pessoa escolhe.
     if (decisao.tipo === 'escolher') return {
-      mensagem: 'Encontrei ' + decisao.total + ' contatos parecidos. Qual deve ser excluído?',
-      sugestoes: decisao.candidatos.map(c => 'exclua o contato ' + c.produto.nome),
+      mensagem: 'Encontrei contatos parecidos. Qual deve ser excluído?',
+      sugestoes: proximosDoMelhor(decisao.candidatos).map(c => 'exclua o contato ' + c.produto.nome),
     };
     const contato = decisao.candidato.produto;
     return this.assinar(scope, { tipo: 'excluir_contato', contato: { clienteId: contato.id, rotulo: contato.nome } }, {

@@ -8,7 +8,7 @@ import { IntervaloComMuitosRegistros, leiturasDoAssistente } from '@/repositorie
 import { consultarAssistente } from '@/services/assistenteAdministrativo/consultarAssistenteOrbita';
 import { pedidoAssistente, type RespostaAssistente } from '@/services/assistenteAdministrativo/contratoAssistenteOrbita';
 import { limiteDoProvedor, selecionarFerramenta } from '@/services/assistenteAdministrativo/selecionarFerramenta';
-import { consultarComAgente } from '@/services/assistenteAdministrativo/agente/agenteDoAssistente';
+import { consultarComAgente, precisaConsultar } from '@/services/assistenteAdministrativo/agente/agenteDoAssistente';
 import { registrarFalhaInterna } from '@/lib/observability/falhaInterna';
 import { leiturasDoAgente } from '@/services/assistenteAdministrativo/agente/leiturasDoAgente';
 import { bling } from '@/services/bling';
@@ -71,7 +71,7 @@ export async function POST(request: Request) {
   try {
     // 1) Agente de consulta: lê dados para resolver referências ("o pedido do Wagner"). Falhou ou desligado: segue sem.
     let consulta: Awaited<ReturnType<typeof consultarComAgente>> = null;
-    if (process.env.ORBITA_ASSISTENTE_AGENTE_ENABLED !== 'false') {
+    if (process.env.ORBITA_ASSISTENTE_AGENTE_ENABLED !== 'false' && precisaConsultar(pergunta)) {
       // Montagem dentro da função: até uma falha ao preparar as leituras segue sem consulta, nunca no erro 503.
       consulta = await (async () => consultarComAgente({
         pergunta, historico, sinal: AbortSignal.any([request.signal, AbortSignal.timeout(25_000)]),

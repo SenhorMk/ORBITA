@@ -50,6 +50,19 @@ function valoresVerificados(saida: unknown, acumulado: Set<string>) {
   if (typeof saida === 'string' && saida.trim()) acumulado.add(saida.trim());
 }
 
+/**
+ * O agente custa várias chamadas (e tokens) por pergunta, e a Groq limita
+ * tokens por minuto. Só vale consultar quando a mensagem cita um PEDIDO pelo
+ * cliente ou pela posição ("o pedido do Wagner", "o último pedido"), sem o
+ * número: produtos e contatos o servidor já acha pelo próprio ranking.
+ */
+export function precisaConsultar(pergunta: string): boolean {
+  const t = pergunta.normalize('NFD').replace(/\p{M}/gu, '').toLocaleLowerCase('pt-BR');
+  if (/\d/u.test(t)) return false;
+  if (!/\b(?:pedid\w*|nota|notas|nf-?e|fatur\w*)\b/u.test(t)) return false;
+  return /\b(?:d[oa]s?|de)\s+\p{L}{3,}/u.test(t.replace(/\b(?:nota|notas)\s+fisca\w*/gu, 'nota')) || /\bultim[oa]s?\b/u.test(t);
+}
+
 export function ferramentasDoAgente(leituras: LeiturasDoAgente) {
   const seguro = <T>(ler: () => Promise<T>) => ler().catch(() => ({ erro: 'Leitura indisponível agora.' }));
   return {
@@ -110,7 +123,8 @@ function chamarModelo(opcoes: OpcoesDoAgente) {
       stopWhen: stepCountIs(MAXIMO_DE_ETAPAS),
       system: INSTRUCOES_DO_AGENTE,
       messages: [
-        ...opcoes.historico.flatMap(t => [{ role: 'user' as const, content: t.pergunta }, { role: 'assistant' as const, content: t.resposta || '(sem resposta)' }]),
+        // Só as 2 últimas trocas, com respostas curtas: o agente precisa de referências, não de listas inteiras.
+        ...opcoes.historico.slice(-2).flatMap(t => [{ role: 'user' as const, content: t.pergunta }, { role: 'assistant' as const, content: (t.resposta || '(sem resposta)').slice(0, 300) }]),
         { role: 'user' as const, content: opcoes.pergunta },
       ],
   });
