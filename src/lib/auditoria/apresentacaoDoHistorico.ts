@@ -116,6 +116,8 @@ const TITULO: Readonly<Record<string, string>> = {
   'sac.proposal_edited': 'Editou uma proposta de resolução',
   'sac.proposal_approved': 'Aprovou uma proposta de resolução',
   'sac.proposal_rejected': 'Rejeitou uma proposta de resolução',
+  'sac.evidence_deleted': 'Excluiu uma foto recebida no atendimento',
+  'sac.evidence_blocked': 'Bloqueou uma foto pelo antivírus',
 };
 
 export function tituloDaAtividade(acao: string, autor: AutorDaAtividade, descricao: string): string {

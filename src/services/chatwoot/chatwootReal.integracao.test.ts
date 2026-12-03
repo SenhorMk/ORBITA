@@ -2,6 +2,7 @@ import crypto from 'node:crypto';
 import http from 'node:http';
 
 import { createClient, type SupabaseClient } from '@supabase/supabase-js';
+import sharp from 'sharp';
 import { afterAll, beforeAll, describe, expect, it, vi } from 'vitest';
 
 import {
@@ -17,6 +18,12 @@ import { createLocalDatabaseClient } from '../../../scripts/local-database-clien
 import { criarConsultaDeCasos } from '@/app/api/sac/casos/handlers';
 import type { OrganizationContextResult } from '@/lib/organizationAuthorization';
 import { listarCasos, listarEventosRecebidos } from '@/services/sac/leituraDeCasos';
+import { criarRotasDasEvidencias } from '@/app/api/sac/evidencias/handlers';
+import { excluirEvidencia, lerEvidenciasDaConversa } from '@/services/sac/evidenciasDaConversa';
+import { baixarComPolitica } from '@/services/sac/evidencias/baixadorSeguro';
+import { consumirEvidenciasUmaVez, type PortaDoConsumidorEvidencias } from '@/services/sac/evidencias/consumidorEvidencias';
+import { criarPortaDoConsumidorEvidencias } from '@/services/sac/evidencias/consumidorEvidenciasSupabase';
+import { conferirImagem, sha256 } from '@/services/sac/evidencias/imagemDaEvidencia';
 
 import { ChatwootAdapter } from './chatwootAdapter';
 import { ChatwootConversationSchema } from './chatwootPort';
@@ -705,5 +712,118 @@ describe('MSG-008: resposta pelo cockpit → worker → Chatwoot real', () => {
     // Com a conversa de outra pessoa, a sessão não responde mais.
     expect(await enviarPelaRota({ conversaId: await conversaLocal(), commandId: comando(), content: 'RESPOSTA-M9-INTRUSA' }))
       .toMatchObject({ status: 409, body: { motivo: 'outro_responsavel' } });
+  });
+});
+
+describe('MSG-016: foto do cliente → quarentena → worker → cópia limpa', () => {
+  // O laboratório não tem a API de Storage: a cópia vai para um armazenamento em
+  // memória, e o antivírus é um dublê declarado (a prova do ClamAV real é
+  // `npm run test:clamav`). Download, formato, recodificação e banco são reais.
+  const objetos = new Map<string, Buffer>();
+  const examinados: Buffer[] = [];
+
+  function portaDoLaboratorio(): PortaDoConsumidorEvidencias {
+    const real = criarPortaDoConsumidorEvidencias(cliente);
+    return {
+      ...real,
+      guardar: async (caminho, copia) => { objetos.set(caminho, copia); return true; },
+      removerObjeto: async (caminho) => { objetos.delete(caminho); return true; },
+    };
+  }
+
+  const processar = () => consumirEvidenciasUmaVez(portaDoLaboratorio(), {
+    antivirus: { examinar: async (bytes) => { examinados.push(bytes); return { _tag: 'Limpo' }; } },
+    conferir: conferirImagem,
+    baixar: (url, origens) => baixarComPolitica(url, { origensPermitidas: origens, permitirRedePrivada: true, bytesMaximos: 5 * 1024 * 1024, timeoutMs: 10_000, saltosMaximos: 3 }),
+  }, { workerId: 'w-m16', limite: 10, leaseSegundos: 60, deveParar: () => false });
+
+  async function fotoDoCliente(arquivos: readonly { readonly nome: string; readonly tipo: string; readonly bytes: Buffer }[]): Promise<number> {
+    const conta = contas.a;
+    const formulario = new FormData();
+    formulario.append('content', '');
+    for (const a of arquivos) formulario.append('attachments[]', new Blob([new Uint8Array(a.bytes)], { type: a.tipo }), a.nome);
+    const res = await fetch(`${BASE}/public/api/v1/inboxes/${conta.inboxIdentifier}/contacts/${conta.sourceId}/conversations/${conta.conversaId}/messages`, {
+      method: 'POST',
+      body: formulario,
+    });
+    expect(res.status).toBe(200);
+    return ((await res.json()) as { id: number }).id;
+  }
+
+  const rotas = (capacidades: readonly string[], letra: Letra = 'a') => criarRotasDasEvidencias({
+    resolverContexto: async () => ({
+      _tag: 'OrganizationContextResolved',
+      context: { actorId: DONO[letra], organizationId: ORG[letra], role: 'owner', capabilities: new Set(capacidades) },
+    }) as unknown as OrganizationContextResult,
+    ler: (scope, conversaId) => lerEvidenciasDaConversa(cliente, scope, conversaId),
+    excluir: (scope, evidenciaId) => excluirEvidencia(cliente, scope, evidenciaId),
+  });
+
+  let foto: Buffer;
+  let conversaLocalDaFoto: string;
+
+  it('a entrega real traz o anexo; a inbox guarda só id, tipo, URL e tamanho; o consumo abre a evidência na mesma transação', async () => {
+    foto = await sharp({ create: { width: 320, height: 200, channels: 3, background: { r: 10, g: 120, b: 200 } } })
+      .jpeg()
+      .withMetadata({ exif: { IFD0: { Copyright: 'EXIF-SINTETICO-M16' }, IFD3: { GPSLatitudeRef: 'S', GPSLatitude: '27/1 35/1 0/1' } } })
+      .toBuffer();
+    const falso = Buffer.from('NAO-SOU-IMAGEM-M16');
+    const id = await fotoDoCliente([{ nome: 'foto.jpg', tipo: 'image/jpeg', bytes: foto }, { nome: 'falsa.jpg', tipo: 'image/jpeg', bytes: falso }]);
+    const entrega = await esperarEntrega(daMensagem(id));
+    expect(entrega.status).toBe(200);
+
+    const bruto = JSON.parse(entrega.corpo.toString()) as { attachments?: { file_type: string; data_url: string }[] };
+    expect(bruto.attachments?.map((a) => a.file_type)).toEqual(['image', 'image']);
+    expect(new URL(bruto.attachments![0].data_url).origin).toBe(new URL(BASE).origin);
+
+    const { rows: [guardado] } = await admin.query(
+      "select payload -> 'attachments' as anexos from public.inbox_eventos_chatwoot where conexao_id = $1 and idempotency_key = $2",
+      [CONEXAO.a, `v2:message_created:msg:${id}`]);
+    expect(Object.keys(guardado.anexos[0]).sort()).toEqual(['data_url', 'file_size', 'file_type', 'id']);
+
+    expect(await consumir('w-m16-inbox')).toMatchObject({ falhas: 0 });
+    const { rows } = await admin.query(
+      `select e.status, e.posicao, e.conversa_id_local, e.caso_id is not null as com_caso from public.sac_evidencias e
+         join public.chatwoot_messages m on m.id_local = e.mensagem_id_local
+        where e.organizacao_id = $1 and m.id_externo = $2 order by e.posicao`, [ORG.a, String(id)]);
+    expect(rows.map((r: { status: string; posicao: number }) => `${r.status}:${r.posicao}`)).toEqual(['pendente:1', 'pendente:2']);
+    conversaLocalDaFoto = rows[0].conversa_id_local;
+  });
+
+  it('o worker baixa do Chatwoot real: a foto vira cópia limpa sem EXIF; o arquivo falso é recusado pelos bytes', async () => {
+    expect(await processar()).toMatchObject({ reivindicadas: 2, limpas: 1, rejeitadas: 1, falhas: 0 });
+    expect(examinados.some((b) => b.equals(foto))).toBe(true);
+    const { rows } = await admin.query(
+      'select status, motivo, sha256, caminho_objeto, origem_url from public.sac_evidencias where organizacao_id = $1 and conversa_id_local = $2 order by posicao',
+      [ORG.a, conversaLocalDaFoto]);
+    expect(rows[0]).toMatchObject({ status: 'limpa', motivo: null, sha256: sha256(foto), origem_url: null });
+    expect(rows[1]).toMatchObject({ status: 'rejeitada', motivo: 'formato_invalido', origem_url: null });
+    const copia = objetos.get(rows[0].caminho_objeto)!;
+    expect((await sharp(copia).metadata()).exif).toBeUndefined();
+    expect(copia.includes(Buffer.from('EXIF-SINTETICO-M16'))).toBe(false);
+  });
+
+  it('o atendente da organização vê a foto e o motivo; outra organização não vê a conversa', async () => {
+    const res = await rotas(['organization:access']).listar(new Request(`https://orbita.test/api/sac/evidencias?conversaId=${conversaLocalDaFoto}`));
+    expect(res.status).toBe(200);
+    const corpo = await res.json();
+    expect(corpo.evidencias.slice(0, 2).map((e: { status: string; motivo: string | null }) => `${e.status}:${e.motivo}`))
+      .toEqual(['limpa:null', 'rejeitada:formato_invalido']);
+    expect(JSON.stringify(corpo)).not.toMatch(/active_storage|\.webp/u);
+    expect((await rotas(['organization:access'], 'b').listar(new Request(`https://orbita.test/api/sac/evidencias?conversaId=${conversaLocalDaFoto}`))).status).toBe(404);
+  });
+
+  it('excluir: atendente não pode; quem administra exclui e a cópia sai do armazenamento pela fila', async () => {
+    const { rows: [limpa] } = await admin.query(
+      "select id, caminho_objeto from public.sac_evidencias where organizacao_id = $1 and conversa_id_local = $2 and status = 'limpa' limit 1",
+      [ORG.a, conversaLocalDaFoto]);
+    const pedido = () => new Request(`https://orbita.test/api/sac/evidencias?evidenciaId=${limpa.id}`, { method: 'DELETE' });
+    expect((await rotas(['organization:access']).excluir(pedido())).status).toBe(403);
+    expect((await rotas(['organization:access', 'organization:manage'], 'b').excluir(pedido())).status).toBe(404);
+    expect((await rotas(['organization:access', 'organization:manage']).excluir(pedido())).status).toBe(200);
+    expect(objetos.has(limpa.caminho_objeto)).toBe(true);
+    expect(await processar()).toMatchObject({ objetosRemovidos: 1 });
+    expect(objetos.has(limpa.caminho_objeto)).toBe(false);
+    expect(await contar('sac_objetos_a_remover', 'organizacao_id = $1', ORG.a)).toBe(0);
   });
 });

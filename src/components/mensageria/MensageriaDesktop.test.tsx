@@ -404,6 +404,8 @@ describe('MensageriaDesktop — envio', () => {
     readonly postControle?: (corpo: Record<string, unknown>) => Promise<Response>;
   }) {
     return vi.fn(async (url: string, init?: RequestInit) => {
+      // As fotos (MSG-016) têm os próprios testes; aqui a conversa não tem nenhuma.
+      if (url.startsWith('/api/sac/evidencias')) return respostaJson({ success: true, versao: 1, evidencias: [] });
       // O painel do cliente (MSG-010) tem os próprios testes; aqui a conversa fica sem prova.
       if (url.startsWith('/api/sac/')) {
         return respostaJson({
@@ -680,7 +682,7 @@ describe('MensageriaDesktop — envio', () => {
 
       await userEvent.click(screen.getByRole('button', { name: 'Mais ações da conversa' }));
       for (const nome of ['Marcar resolvida', 'Atualizar conversa', 'Detalhes do atendimento', 'Triagem da IA', 'Resposta sugerida',
-        'Identidade do cliente', 'Pedidos e informações comerciais']) {
+        'Identidade do cliente', 'Pedidos e informações comerciais', 'Fotos do cliente']) {
         expect(screen.getByRole('menuitem', { name: nome })).toBeInTheDocument();
       }
       await userEvent.keyboard('{Escape}');
@@ -702,6 +704,16 @@ describe('MensageriaDesktop — envio', () => {
       await userEvent.click(within(painel).getByRole('button', { name: 'Fechar ferramentas' }));
       expect(screen.queryByRole('complementary', { name: 'Ferramentas da conversa' })).not.toBeInTheDocument();
       expect(screen.getByLabelText('Mensagem')).toHaveValue('rascunho em andamento');
+    });
+
+    it('as fotos que o cliente mandou (MSG-016) abrem na aba Fotos, com a lista da conversa aberta', async () => {
+      const fetchWithAuth = servidor({});
+      await abrirComposer(fetchWithAuth);
+      await escolherNoMenu('Fotos do cliente');
+      const painel = screen.getByRole('complementary', { name: 'Ferramentas da conversa' });
+      expect(within(painel).getByRole('tab', { name: 'Fotos' })).toHaveAttribute('aria-selected', 'true');
+      expect(await within(painel).findByText('Nenhuma foto recebida nesta conversa.')).toBeInTheDocument();
+      expect(fetchWithAuth).toHaveBeenCalledWith(`/api/sac/evidencias?conversaId=${uuidDaConversa(1)}`);
     });
 
     it('fechar o painel (Escape ou X) devolve o foco ao ⋯ que abriu o menu, e não ao <body>', async () => {

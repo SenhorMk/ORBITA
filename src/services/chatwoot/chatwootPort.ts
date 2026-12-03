@@ -82,8 +82,28 @@ const ContatoDaConversaSchema = z.object({
   contact_inbox: z.object({ contact_id: IdDoChatwootSchema.optional() }).optional(),
 });
 
+/**
+ * Anexo de mensagem (MSG-016). Só o necessário para a quarentena: miniatura,
+ * dimensões declaradas e o resto ficam fora da inbox. Anexo malformado é
+ * descartado sem recusar a entrega (o Chatwoot não repete entrega recusada), e
+ * a lista é cortada em 20; o gatilho de evidências corta de novo.
+ */
+const AnexoDoChatwootSchema = z.object({
+  id: IdDoChatwootSchema,
+  file_type: z.string().max(32).optional(),
+  data_url: z.string().max(2048).optional(),
+  file_size: z.number().int().nonnegative().optional(),
+});
+const AnexosDoChatwootSchema = z
+  .array(z.unknown())
+  .transform((anexos) => anexos.slice(0, 20).flatMap((a) => {
+    const lido = AnexoDoChatwootSchema.safeParse(a);
+    return lido.success ? [lido.data] : [];
+  }));
+
 /** O envelope como o Chatwoot manda. Cada família de evento tem um formato. */
 const EventoDoChatwootBrutoSchema = z.object({
+  attachments: AnexosDoChatwootSchema.optional(),
   event: z.string().min(1),
   account: z.object({ id: z.coerce.number().int() }),
   id: IdDoChatwootSchema.optional(),

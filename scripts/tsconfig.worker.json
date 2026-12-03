@@ -15,6 +15,7 @@
     "worker-supervisionado.ts",
     "worker-haux-bot.ts",
     "parar-haux-bot.ts",
-    "smoke-haux-gemini.ts"
+    "smoke-haux-gemini.ts",
+    "worker-evidencias-sac.ts"
   ]
 }

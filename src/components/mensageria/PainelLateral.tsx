@@ -6,20 +6,22 @@ import { X } from 'lucide-react';
 
 import type { AuthenticatedFetch } from '@/components/organizacao/useOrganizationPanel';
 import { BarraDoAtendimento, type Atendimento } from './BarraDoAtendimento';
+import { PainelDasFotos } from './PainelDasFotos';
 import { PainelDaResposta } from './PainelDaResposta';
 import { PainelDaTriagem } from './PainelDaTriagem';
 import { PainelDoCliente } from './PainelDoCliente';
 import type { Mensageria } from './useMensageria';
 import estilos from './mensageria.module.css';
 
-export type AbaDoPainel = 'atendimento' | 'triagem' | 'resposta' | 'cliente';
+export type AbaDoPainel = 'atendimento' | 'triagem' | 'resposta' | 'cliente' | 'fotos';
 
-/** Rótulos curtos, para as quatro abas caberem lado a lado no painel. */
+/** Rótulos curtos, para as abas caberem lado a lado no painel. */
 export const ROTULO_DA_ABA: Readonly<Record<AbaDoPainel, string>> = {
   atendimento: 'Atendimento',
   triagem: 'Triagem',
   resposta: 'Resposta',
   cliente: 'Cliente',
+  fotos: 'Fotos',
 };
 
 const ABAS = Object.keys(ROTULO_DA_ABA) as AbaDoPainel[];
@@ -91,6 +93,8 @@ function Conteudo({ aba, fetchWithAuth, mensageria, atendimento }: {
       );
     case 'cliente':
       return <PainelDoCliente fetchWithAuth={fetchWithAuth} conversaId={conversaId} />;
+    case 'fotos':
+      return <PainelDasFotos fetchWithAuth={fetchWithAuth} conversaId={conversaId} />;
   }
 }
 
