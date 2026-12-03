@@ -2,7 +2,7 @@ import { z } from 'zod';
 import { escolhaEdicao, pedidoEdicao, propostaEdicao, resultadoEdicao } from './edicaoDeProdutosContract';
 import { estoqueEmLoteDoModelo, pedidoEstoqueEmLote } from './estoqueEmLoteContract';
 import {
-  intencaoAlterarPreco, intencaoArquivarProduto, intencaoCriarContato, intencaoEmitirNfe, intencaoExcluirContato,
+  intencaoAlterarCadastro, intencaoAlterarPreco, intencaoArquivarProduto, intencaoCriarContato, intencaoEmitirNfe, intencaoExcluirContato,
   intencaoLancarDespesa, intencaoSituacaoDePedidos, intencaoTrocarNoNome, propostaAcao, resultadoAcao,
 } from './acoes/contratoAcoes';
 
@@ -39,6 +39,7 @@ const alternativasComuns = [
   intencaoCriarContato,
   intencaoSituacaoDePedidos,
   intencaoAlterarPreco,
+  intencaoAlterarCadastro,
   intencaoArquivarProduto,
   intencaoEmitirNfe,
   intencaoExcluirContato,

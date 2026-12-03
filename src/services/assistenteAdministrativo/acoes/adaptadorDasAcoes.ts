@@ -101,6 +101,13 @@ export function acoesDoPainelDoAssistente(
     },
     contatos: () => lerLinhas(banco.from('clientes').select('id,nome').eq('organizacao_id', org).limit(2000),
       z.array(z.object({ id: z.string().uuid(), nome: z.string() }))),
+    async categorias() {
+      const lidas = await lerLinhas(banco.from('categorias').select('id,descricao,bling_id').eq('organizacao_id', org).limit(1000),
+        z.array(z.object({ id: z.string().uuid(), descricao: z.string().nullable(), bling_id: z.union([z.string(), z.number()]).nullable() })));
+      return lidas?.filter(c => c.descricao?.trim()).map(c => ({
+        id: c.id, nome: c.descricao!.trim(), vinculada: c.bling_id !== null && /^\d+$/u.test(String(c.bling_id).trim()),
+      })) ?? null;
+    },
     async pedidosParaNfe(numeros) {
       const lidos = await lerLinhas(banco.from('pedidos').select('id,numero,bling_id,total,data').eq('organizacao_id', org)
         .in('numero', [...numeros]).limit(numeros.length + 5), z.array(z.object({

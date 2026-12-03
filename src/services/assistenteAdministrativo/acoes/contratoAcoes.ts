@@ -50,6 +50,17 @@ export const intencaoAlterarPreco = z.object({
 }).strict();
 export type IntencaoAlterarPreco = z.infer<typeof intencaoAlterarPreco>;
 
+/** Mudar o SKU e/ou a categoria de um produto. Campo vazio = não muda. */
+export const intencaoAlterarCadastro = z.object({
+  acao: z.literal('alterar_cadastro_produto'),
+  produto: z.string().trim().max(120),
+  /** Novo SKU (código), exatamente como a pessoa escreveu; vazio = não muda. */
+  novoSku: z.string().trim().max(60),
+  /** Nome da nova categoria, como a pessoa escreveu; vazio = não muda. */
+  novaCategoria: z.string().trim().max(120),
+}).strict();
+export type IntencaoAlterarCadastro = z.infer<typeof intencaoAlterarCadastro>;
+
 /** Arquivar (inativar) um produto. */
 export const intencaoArquivarProduto = z.object({ acao: z.literal('arquivar_produto'), produto: z.string().trim().max(120) }).strict();
 export type IntencaoArquivarProduto = z.infer<typeof intencaoArquivarProduto>;
@@ -83,7 +94,7 @@ export const linhaDaPrevia = z.object({
 /** Prévia assinada de uma ação genérica, exibida no painel com o botão de confirmar. */
 export const propostaAcao = z.object({
   token: z.string().min(10).max(200_000),
-  tipo: z.enum(['mudar_situacao_pedidos', 'criar_contato', 'alterar_preco', 'arquivar_produto', 'emitir_nfe', 'excluir_contato', 'lancar_despesa']),
+  tipo: z.enum(['mudar_situacao_pedidos', 'criar_contato', 'alterar_preco', 'alterar_cadastro_produto', 'arquivar_produto', 'emitir_nfe', 'excluir_contato', 'lancar_despesa']),
   titulo: z.string().max(200),
   itens: z.array(linhaDaPrevia).min(1).max(50),
   avisos: z.array(z.string().max(400)).max(5),
@@ -125,6 +136,16 @@ export const conteudoPreco = z.object({
     nome: texto(120), codigo: z.string().max(60).nullable(), categoriaId: z.string().uuid().nullable(), obrigatorios: obrigatoriosDoProduto,
   }).strict(),
 }).strict();
+/** SKU e/ou categoria novos; o preço vai como estava na prévia (a rota exige o produto inteiro). */
+export const conteudoCadastro = z.object({
+  tipo: z.literal('alterar_cadastro_produto'),
+  codigo: z.string().trim().min(1).max(60).nullable(),
+  categoria: z.object({ id: z.string().uuid(), nome: z.string().max(120) }).strict().nullable(),
+  produto: z.object({
+    produtoId: z.string().uuid(), blingId: z.string().regex(/^\d{1,15}$/u), rotulo, nome: texto(120), preco: z.number().nonnegative(),
+    codigo: z.string().max(60).nullable(), categoriaId: z.string().uuid().nullable(), obrigatorios: obrigatoriosDoProduto,
+  }).strict(),
+}).strict();
 export const conteudoArquivar = z.object({
   tipo: z.literal('arquivar_produto'), produto: z.object({ produtoId: z.string().uuid(), rotulo }).strict(),
 }).strict();
@@ -142,6 +163,6 @@ export const conteudoDespesa = z.object({
   chave: z.string().uuid(),
 }).strict();
 export const conteudoAcao = z.discriminatedUnion('tipo', [
-  conteudoSituacao, conteudoContato, conteudoPreco, conteudoArquivar, conteudoNfe, conteudoExcluirContato, conteudoDespesa,
+  conteudoSituacao, conteudoContato, conteudoPreco, conteudoCadastro, conteudoArquivar, conteudoNfe, conteudoExcluirContato, conteudoDespesa,
 ]);
 export type ConteudoAcao = z.infer<typeof conteudoAcao>;

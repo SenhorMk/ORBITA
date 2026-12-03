@@ -17,7 +17,7 @@ const naoUsada = async (): Promise<never> => { throw new Error('não usada neste
 const portasComplementaresVazias = {
   produtosAtivos: naoUsada, obrigatoriosDoBling: naoUsada, contatos: naoUsada, pedidosParaNfe: naoUsada,
   hoje: () => '2026-12-02', novaChave: () => '00000000-0000-4000-8000-000000000000',
-  salvarProduto: naoUsada, arquivarProduto: naoUsada, emitirNfe: naoUsada, excluirContato: naoUsada, lancarDespesa: naoUsada,
+  categorias: naoUsada, salvarProduto: naoUsada, arquivarProduto: naoUsada, emitirNfe: naoUsada, excluirContato: naoUsada, lancarDespesa: naoUsada,
 };
 
 function ambiente(pedidos: PedidoLocal[] = [p(101), p(102), p(103, 'Atendido')]) {

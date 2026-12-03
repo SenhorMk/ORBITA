@@ -2,7 +2,7 @@ import { escopoTemCapacidade, type VerifiedOrganizationScope } from '@/lib/verif
 import type { RespostaAssistente } from '../contratoAssistenteOrbita';
 import { decidirProduto, normalizarTexto, palavras, ranquearProdutos } from '../rankingDeProdutos';
 import type {
-  ConteudoAcao, IntencaoAlterarPreco, IntencaoArquivarProduto, IntencaoEmitirNfe, IntencaoExcluirContato,
+  ConteudoAcao, IntencaoAlterarCadastro, IntencaoAlterarPreco, IntencaoArquivarProduto, IntencaoEmitirNfe, IntencaoExcluirContato,
   IntencaoLancarDespesa, PropostaAcao, ResultadoAcao,
 } from './contratoAcoes';
 import { estadoDaRota, type RespostaDaRota } from './respostaDaRota';
@@ -20,6 +20,8 @@ export interface PortasComplementares {
   /** Campos que o Bling exige no PATCH, lidos dele (como o formulário do painel faz). */
   obrigatoriosDoBling(blingId: string): Promise<ObrigatoriosDoBling | null>;
   contatos(): Promise<readonly { id: string; nome: string }[] | null>;
+  /** Categorias da organização; `vinculada` = tem id do Bling (a rota de produto só aceita essas). */
+  categorias(): Promise<readonly { id: string; nome: string; vinculada: boolean }[] | null>;
   pedidosParaNfe(numeros: readonly string[]): Promise<readonly PedidoParaNfe[] | null>;
   /** `AAAA-MM-DD` em São Paulo. */
   hoje(): string;
@@ -117,6 +119,69 @@ export class AcoesComplementares {
       itens: [{ ref: achado.id, rotulo: achado.nome + (achado.codigo ? ' · ' + achado.codigo : ''), de: brl.format(achado.preco), para: brl.format(intencao.preco) }],
       avisos,
     });
+  }
+
+  /** Prévia de SKU e/ou categoria; o resto do cadastro vai como está (a rota do painel recebe o produto inteiro). */
+  async proporCadastro(scope: VerifiedOrganizationScope, intencao: IntencaoAlterarCadastro, pergunta: string, anteriores: readonly string[] = []): Promise<RespostaAssistente> {
+    if (!escopoTemCapacidade(scope, 'organization:manage')) return negada;
+    const conversa = [...anteriores, pergunta].join('\n');
+    const sku = intencao.novoSku.trim();
+    const skuDito = sku.length > 0 && conversa.toLocaleLowerCase('pt-BR').includes(sku.toLocaleLowerCase('pt-BR'));
+    const nomeCategoria = intencao.novaCategoria.trim();
+    const categoriaDita = nomeCategoria.length > 0 && referenciaCitada(nomeCategoria, conversa);
+    const pedido = [skuDito && 'o SKU para ' + sku, categoriaDita && 'a categoria para ' + nomeCategoria].filter(Boolean).join(' e ');
+    const achado = await this.produtoPorReferencia(intencao.produto, conversa, nome => 'mude ' + (pedido || 'o SKU') + ' do produto ' + nome);
+    if ('mensagem' in achado) return achado;
+    if (!skuDito && !categoriaDita) return { mensagem: 'O que muda em ' + achado.nome + '? Diga o novo SKU ou a nova categoria.' };
+    if (!achado.blingId) return { mensagem: 'Esse produto ainda não está vinculado ao Bling. Mude pelo painel de produtos.' };
+    const codigo = skuDito && sku !== achado.codigo ? sku : null;
+    if (codigo) {
+      const catalogo = await this.portas.produtosAtivos();
+      if (!catalogo) return indisponivel;
+      const dono = catalogo.find(p => p.id !== achado.id && p.codigo?.toLocaleLowerCase('pt-BR') === codigo.toLocaleLowerCase('pt-BR'));
+      if (dono) return { mensagem: 'O SKU ' + codigo + ' já é de ' + dono.nome + '. Escolha outro SKU.' };
+    }
+    const categoria = categoriaDita ? await this.categoriaPorNome(nomeCategoria, achado.nome, skuDito ? sku : '') : null;
+    if (categoria && 'mensagem' in categoria) return categoria;
+    const novaCategoria = categoria && categoria.id !== achado.categoriaId ? categoria : null;
+    if (!codigo && !novaCategoria) return { mensagem: achado.nome + ' já está com ' + (skuDito ? 'esse SKU' : '') + (skuDito && categoriaDita ? ' e ' : '') + (categoriaDita ? 'essa categoria' : '') + '. Nada a fazer.' };
+    const obrigatorios = await this.portas.obrigatoriosDoBling(achado.blingId);
+    if (!obrigatorios) return { mensagem: 'Não consegui ler o cadastro desse produto no Bling agora. Nada foi alterado.' };
+    const nomes = new Map((await this.portas.categorias() ?? []).map(c => [c.id, c.nome]));
+    const itens = [
+      ...(codigo ? [{ ref: achado.id, rotulo: achado.nome + ' · SKU', de: achado.codigo ?? '(sem SKU)', para: codigo }] : []),
+      ...(novaCategoria ? [{ ref: achado.id + ':c', rotulo: achado.nome + ' · categoria', de: (achado.categoriaId && nomes.get(achado.categoriaId)) || '(sem categoria)', para: novaCategoria.nome }] : []),
+    ];
+    return this.assinar(scope, {
+      tipo: 'alterar_cadastro_produto', codigo, categoria: novaCategoria,
+      produto: {
+        produtoId: achado.id, blingId: achado.blingId, rotulo: achado.nome, nome: achado.nome, preco: achado.preco,
+        codigo: achado.codigo, categoriaId: achado.categoriaId, obrigatorios,
+      },
+    }, {
+      titulo: 'Mudar ' + [codigo && 'o SKU', novaCategoria && 'a categoria'].filter(Boolean).join(' e ') + ' de ' + achado.nome,
+      itens,
+      avisos: [
+        'Vai para o Bling e para o ORBITA. Nome, preço e estoque não mudam.',
+        ...(codigo && achado.codigo ? ['Integrações que procuram o produto pelo SKU antigo (' + achado.codigo + ') deixam de achá-lo.'] : []),
+      ],
+    });
+  }
+
+  /** Uma categoria vinculada ao Bling, inequívoca pelo ranking, ou a pergunta com as parecidas. */
+  private async categoriaPorNome(nome: string, produto: string, sku: string): Promise<{ id: string; nome: string } | RespostaAssistente> {
+    const lidas = await this.portas.categorias();
+    if (!lidas) return indisponivel;
+    const vinculadas = lidas.filter(c => c.vinculada);
+    const decisao = decidirProduto(ranquearProdutos(nome, vinculadas.map(c => ({ id: c.id, nome: c.nome, codigo: null }))));
+    if (decisao.tipo === 'nenhum') return {
+      mensagem: 'Não encontrei a categoria "' + nome + '" ligada ao Bling.' + (vinculadas.length ? ' Categorias: ' + vinculadas.slice(0, 12).map(c => c.nome).join(', ') + '.' : ' Sincronize as categorias no painel.'),
+    };
+    if (decisao.tipo === 'escolher') return {
+      mensagem: 'Qual categoria?',
+      sugestoes: proximosDoMelhor(decisao.candidatos).map(c => 'mude ' + (sku ? 'o SKU para ' + sku + ' e ' : '') + 'a categoria do produto ' + produto + ' para ' + c.produto.nome),
+    };
+    return { id: decisao.candidato.produto.id, nome: decisao.candidato.produto.nome };
   }
 
   async proporArquivar(scope: VerifiedOrganizationScope, intencao: IntencaoArquivarProduto, pergunta: string, anteriores: readonly string[] = []): Promise<RespostaAssistente> {
@@ -223,6 +288,16 @@ export class AcoesComplementares {
         const resposta = await this.portas.salvarProduto({
           id: p.produtoId, blingId: p.blingId, nome: p.nome, preco: conteudo.preco, ...p.obrigatorios,
           ...(p.codigo ? { codigo: p.codigo } : {}), ...(p.categoriaId ? { categoriaId: p.categoriaId } : {}),
+        });
+        return [{ ref: p.produtoId, rotulo: p.rotulo, ...estadoDaRota(resposta) }];
+      }
+      case 'alterar_cadastro_produto': {
+        const p = conteudo.produto;
+        const codigo = conteudo.codigo ?? p.codigo;
+        const categoriaId = conteudo.categoria?.id ?? p.categoriaId;
+        const resposta = await this.portas.salvarProduto({
+          id: p.produtoId, blingId: p.blingId, nome: p.nome, preco: p.preco, ...p.obrigatorios,
+          ...(codigo ? { codigo } : {}), ...(categoriaId ? { categoriaId } : {}),
         });
         return [{ ref: p.produtoId, rotulo: p.rotulo, ...estadoDaRota(resposta) }];
       }

@@ -107,6 +107,7 @@ export async function consultarAssistente(
     case 'criar_contato':
     case 'mudar_situacao_pedidos':
     case 'alterar_preco':
+    case 'alterar_cadastro_produto':
     case 'arquivar_produto':
     case 'emitir_nfe':
     case 'excluir_contato':
