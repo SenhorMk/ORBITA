@@ -16,6 +16,7 @@ function atividade(id: string, createdAt: string): Atividade {
 describe('tituloDaAtividade', () => {
   it('usa o título curto da ação', () => {
     expect(tituloDaAtividade('catalog.product_saved', PESSOA, 'descrição longa')).toBe('Salvou um produto');
+    expect(tituloDaAtividade('sac.evidence_blocked', PESSOA, 'd')).toBe('Bloqueou uma foto pelo antivírus');
   });
 
   it('distingue o bot respondendo sozinho de uma pessoa respondendo no atendimento', () => {

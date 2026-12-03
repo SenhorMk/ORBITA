@@ -535,6 +535,11 @@
       "order": 107,
       "path": "../database/104_assistente_edicao_produtos.sql",
       "sha256": "2b001c13f3c48999e8c5c183144895db2632c8e3c9fd1a2048aeb66b12db1b0f"
+    },
+    {
+      "order": 108,
+      "path": "../database/105_evidencias_foto_sac.sql",
+      "sha256": "b9e08c398e570ee6210c73fe81d70e48473a70408391bca515fc882bd246bfb1"
     }
   ],
   "references": [

@@ -4,8 +4,9 @@ import path from 'node:path';
 import { err, failureMessage, ok } from './script-result.mjs';
 
 /**
- * Estado e provisionamento do bucket `produto-imagens`, onde fica a foto do
- * produto escolhida no ORBITA.
+ * Estado e provisionamento dos buckets privados: `produto-imagens` (a foto do
+ * produto escolhida no ORBITA) e `sac-evidencias` (as cópias limpas das fotos
+ * recebidas no atendimento, MSG-016).
  *
  * Existe para que nenhuma requisição de usuário crie bucket. A aplicação
  * assume o bucket pronto; quem o cria é uma pessoa, por este script, com alvo
@@ -31,6 +32,9 @@ import { err, failureMessage, ok } from './script-result.mjs';
  */
 
 export const CAMINHO_DA_CONFIGURACAO = path.resolve('src/lib/config/produtoImagemBucket.json');
+
+/** Todos os buckets privados que a aplicação assume prontos: a foto do produto e as fotos do SAC (MSG-016). */
+export const CAMINHOS_DAS_CONFIGURACOES = [CAMINHO_DA_CONFIGURACAO, path.resolve('src/lib/config/sacEvidenciasBucket.json')];
 
 /**
  * @returns {{ id: string, public: boolean, fileSizeLimit: number, allowedMimeTypes: string[] }}
@@ -126,17 +130,24 @@ if (process.argv[1] && path.resolve(process.argv[1]) === path.resolve('scripts/s
   const cliente = createClient(alvo.value.url, alvo.value.chave, { auth: { persistSession: false, autoRefreshToken: false } });
   console.log(`Projeto alvo: ${new URL(alvo.value.url).host}`);
 
-  const r = await provisionarBucket({ storage: cliente.storage, aplicar });
-  if (r._tag === 'err') {
-    console.error(failureMessage(r.error));
-    process.exit(1);
+  let pendente = false;
+  for (const caminho of CAMINHOS_DAS_CONFIGURACOES) {
+    const desejado = lerConfiguracaoDesejada(caminho);
+    const r = await provisionarBucket({ storage: cliente.storage, aplicar, desejado });
+    if (r._tag === 'err') {
+      console.error(failureMessage(r.error));
+      process.exit(1);
+    }
+    const { plano, aplicado } = r.value;
+    if (plano._tag === 'EmConformidade') console.log(`Bucket ${desejado.id} em conformidade. Nada a fazer.`);
+    else if (aplicado) console.log(`Bucket ${desejado.id}: ${plano._tag === 'Criar' ? 'criado' : 'ajustado'} e conferido.`);
+    else {
+      pendente = true;
+      console.log(plano._tag === 'Criar' ? `Bucket ${desejado.id} não existe.` : `Bucket ${desejado.id} diverge:`);
+      for (const d of plano.divergencias ?? []) console.log(`  ${d}`);
+    }
   }
-  const { plano, aplicado } = r.value;
-  if (plano._tag === 'EmConformidade') console.log('Bucket produto-imagens em conformidade. Nada a fazer.');
-  else if (aplicado) console.log(`Bucket produto-imagens: ${plano._tag === 'Criar' ? 'criado' : 'ajustado'} e conferido.`);
-  else {
-    console.log(plano._tag === 'Criar' ? 'Bucket produto-imagens não existe.' : 'Bucket produto-imagens diverge:');
-    for (const d of plano.divergencias ?? []) console.log(`  ${d}`);
+  if (pendente) {
     console.log('\nSomente leitura. Para aplicar: --aplicar --confirmar');
     process.exit(1);
   }

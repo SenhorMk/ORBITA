@@ -168,7 +168,8 @@ schema_paths = [
   "../database/101_lista_conversas_teste.sql",
   "../database/102_baixa_estoque_demo_idempotente.sql",
   "../database/103_propostas_resolucao_sac.sql",
-  "../database/104_assistente_edicao_produtos.sql"
+  "../database/104_assistente_edicao_produtos.sql",
+  "../database/105_evidencias_foto_sac.sql"
 ]
 
 [db.seed]

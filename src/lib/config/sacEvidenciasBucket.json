@@ -1,0 +1,6 @@
+{
+  "id": "sac-evidencias",
+  "public": false,
+  "fileSizeLimit": 5242880,
+  "allowedMimeTypes": ["image/webp"]
+}

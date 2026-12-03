@@ -193,6 +193,8 @@ const AUDIT_EVENT_ROWS: readonly AuditEventRow[] = [
   ['sac.proposal_edited', 'sac', 'info', 'user', 1825, 'Nova versão do rascunho de resolução.', undefined, ['entrada', 'fatos']],
   ['sac.proposal_approved', 'sac', 'warning', 'user', 1825, 'Aprovação humana de versão de proposta.', undefined, ['entrada', 'fatos']],
   ['sac.proposal_rejected', 'sac', 'info', 'user', 1825, 'Rejeição humana de versão de proposta.', undefined, ['entrada', 'fatos']],
+  ['sac.evidence_deleted', 'sac', 'info', 'user', 1825, 'Atendente excluiu uma foto recebida no atendimento; a cópia no Storage entra na fila de remoção.', undefined, ['url', 'data_url', 'payload', 'content']],
+  ['sac.evidence_blocked', 'sac', 'warning', 'system', 1825, 'Foto recebida no atendimento foi bloqueada pelo antivírus e não pode ser vista.', undefined, ['url', 'data_url', 'payload', 'content']],
   ['org.migration_readiness_failed', 'platform', 'critical', 'system', 400, 'Checagem de readiness/migration falhou (deploy potencialmente inseguro).', 'migrationReadiness'],
 ];
 

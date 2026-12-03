@@ -7,6 +7,7 @@ import {
   CheckCircle,
   ClipboardList,
   Hand,
+  Images,
   MoreHorizontal,
   RefreshCw,
   RotateCcw,
@@ -121,6 +122,9 @@ function MenuDaConversa({ mensageria, selecionada, atendimento, abrirPainel }: {
           </ItemDoMenu>
           <ItemDoMenu icone={<ClipboardList className={icone} aria-hidden />} aoEscolher={() => abrirPainel('cliente')}>
             Pedidos e informações comerciais
+          </ItemDoMenu>
+          <ItemDoMenu icone={<Images className={icone} aria-hidden />} aoEscolher={() => abrirPainel('fotos')}>
+            Fotos do cliente
           </ItemDoMenu>
         </Menu.Content>
       </Menu.Portal>
