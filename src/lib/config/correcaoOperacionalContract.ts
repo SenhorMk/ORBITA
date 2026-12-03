@@ -49,6 +49,14 @@ export const MOTIVOS_DE_BLOQUEIO = [
 
 export const MOTIVOS_DE_RECUSA = [
   'recusado_pelo_bling',
+  /**
+   * O Bling recusou o `DELETE` do contato por validação (400/409/422): em
+   * geral, vendas, notas ou contas ainda vinculadas a ele **no Bling**, mesmo
+   * canceladas, e que o ORBITA já não enxerga.
+   */
+  'contato_com_vinculos_no_bling',
+  /** O Bling negou acesso (401/403): conexão ou permissão do aplicativo. */
+  'sem_permissao_no_bling',
   'limite_de_requisicoes',
   /** O Bling não confirmou a exclusão, e a leitura mostrou o recurso ainda lá. */
   'exclusao_nao_confirmada',
@@ -126,6 +134,10 @@ const MENSAGEM_DE_BLOQUEIO: Record<MotivoDeBloqueio, string> = {
 
 const MENSAGEM_DE_RECUSA: Record<MotivoDeRecusa, string> = {
   recusado_pelo_bling: 'O Bling recusou a remoção. Nada foi alterado no ORBITA.',
+  contato_com_vinculos_no_bling:
+    'O Bling não permite excluir este contato. Em geral isso acontece quando ele ainda tem vendas, notas fiscais ou contas vinculadas no Bling, mesmo canceladas. Nada foi alterado no ORBITA. Se não precisa mais dele, inative o contato no Bling.',
+  sem_permissao_no_bling:
+    'O Bling negou ao ORBITA a permissão para excluir este contato. Confira a conexão com o Bling em Integrações e tente de novo. Nada foi alterado no ORBITA.',
   limite_de_requisicoes: 'O Bling está limitando as requisições agora. Nada foi alterado; tente de novo em instantes.',
   exclusao_nao_confirmada: 'O Bling não confirmou a remoção e o registro continua lá. Nada foi alterado no ORBITA.',
 };

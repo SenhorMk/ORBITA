@@ -126,8 +126,29 @@ type DesfechoRemoto =
   | { readonly _tag: 'Resposta'; readonly corpo: RespostaDeCorrecao }
   | { readonly _tag: 'Indeterminado' };
 
-const RECUSADO = { _tag: 'Resposta', corpo: { resultado: 'ProviderRefused', motivo: 'recusado_pelo_bling' } } as const;
 const LIMITADO = { _tag: 'Resposta', corpo: { resultado: 'ProviderRefused', motivo: 'limite_de_requisicoes' } } as const;
+
+/** Status de validação com que o Bling recusa o `DELETE` de um contato em uso. */
+const RECUSA_POR_VINCULO = new Set([400, 409, 422]);
+
+/**
+ * A recusa do Bling, com o motivo que o status prova. Toda recusa dizia só
+ * "o Bling recusou", e a pessoa ficava sem saber por quê nem o que fazer.
+ *
+ * - `401`/`403`: acesso negado, na leitura ou na exclusão;
+ * - `400`/`409`/`422` **no `DELETE`**: o contato existe (a leitura acabou de
+ *   provar) e o Bling recusou por validação, o que em geral significa vendas,
+ *   notas ou contas vinculadas a ele lá. Na leitura esse status não diz isso;
+ * - o resto continua genérico.
+ */
+function recusa(status: number, etapa: 'leitura' | 'exclusao'): DesfechoRemoto {
+  const motivo = status === 401 || status === 403
+    ? 'sem_permissao_no_bling'
+    : etapa === 'exclusao' && RECUSA_POR_VINCULO.has(status)
+      ? 'contato_com_vinculos_no_bling'
+      : 'recusado_pelo_bling';
+  return { _tag: 'Resposta', corpo: { resultado: 'ProviderRefused', motivo } };
+}
 
 /**
  * Lê o contato antes de qualquer `DELETE`. Só um `200` libera a exclusão; um
@@ -139,7 +160,7 @@ async function removerDoBling(porta: ContatoNoBlingPort, blingId: string): Promi
     case 'RemotoAusente':
       return { _tag: 'Ausente', comprovadoPor: 'leitura_inicial' };
     case 'RemotoRecusou':
-      return RECUSADO;
+      return recusa(leitura.status, 'leitura');
     case 'RemotoLimitado':
       return LIMITADO;
     case 'RemotoIndeterminado':
@@ -156,7 +177,7 @@ async function removerDoBling(porta: ContatoNoBlingPort, blingId: string): Promi
     case 'AusenciaConfirmada':
       return { _tag: 'Ausente', comprovadoPor: desfecho.comprovadaPor === 'exclusao' ? 'exclusao' : 'leitura_de_confirmacao' };
     case 'Recusada':
-      return RECUSADO;
+      return recusa(desfecho.status, 'exclusao');
     case 'Limitada':
       return LIMITADO;
     case 'RemotoAindaExiste':
