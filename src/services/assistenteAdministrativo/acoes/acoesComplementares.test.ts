@@ -30,6 +30,10 @@ function ambiente() {
     produtosAtivos: async () => catalogo,
     obrigatoriosDoBling: async () => ({ tipo: 'P', situacao: 'A', formato: 'S', unidade: 'UN' }),
     contatos: async () => [{ id: uuid(70), nome: 'Wagner Cookies' }, { id: uuid(71), nome: 'Rafael Shuru' }, { id: uuid(72), nome: 'Rafael Souza' }],
+    categorias: async () => [
+      { id: uuid(80), nome: 'Rapés', vinculada: true }, { id: uuid(81), nome: 'Acessórios', vinculada: true },
+      { id: uuid(82), nome: 'Rapés Premium', vinculada: true }, { id: uuid(83), nome: 'Kits', vinculada: false },
+    ],
     pedidosParaNfe: async (numeros: readonly string[]) => pedidosNfe.filter(p => numeros.includes(p.numero)),
     hoje: () => '2026-12-02', novaChave: () => '22222222-2222-4222-8222-222222222222',
     salvarProduto: rota('produto'), arquivarProduto: async (id: string) => rota('arquivar')({ id }),
@@ -72,6 +76,46 @@ describe('alterar preço', () => {
     const r = await ambiente().mais.proporPreco(scope, { acao: 'alterar_preco', produto: 'kuripe', preco: 99 }, 'muda o preço do kuripe');
     expect(r.acao).toBeUndefined();
     expect(r.mensagem).toContain('Qual o novo preço?');
+  });
+});
+
+describe('alterar SKU e categoria', () => {
+  it('SKU e categoria juntos: prévia com as duas linhas e a rota recebe o produto inteiro com os novos valores', async () => {
+    const { acoes, mais, chamadas } = ambiente();
+    const r = await mais.proporCadastro(scope, { acao: 'alterar_cadastro_produto', produto: 'kuripe de bambu', novoSku: 'KUR-BAMBU', novaCategoria: 'acessórios' },
+      'muda o SKU do kuripe de bambu para KUR-BAMBU e a categoria para acessórios');
+    expect(r.acao?.itens).toEqual([
+      expect.objectContaining({ de: 'KUR-1', para: 'KUR-BAMBU' }),
+      expect.objectContaining({ de: '(sem categoria)', para: 'Acessórios' }),
+    ]);
+    const feito = await acoes.confirmar(scope, r.acao!.token);
+    expect(feito.resultadosAcao?.[0].estado).toBe('aplicado');
+    expect(chamadas).toEqual([{ rota: 'produto', corpo: {
+      id: uuid(3), blingId: '9003', nome: 'Kuripe de bambu', preco: 25, tipo: 'P', situacao: 'A', formato: 'S', unidade: 'UN',
+      codigo: 'KUR-BAMBU', categoriaId: uuid(81),
+    } }]);
+  });
+
+  it('SKU já usado por outro produto é recusado', async () => {
+    const r = await ambiente().mais.proporCadastro(scope, { acao: 'alterar_cadastro_produto', produto: 'kuripe', novoSku: 'HX-RAP-15-CACAU', novaCategoria: '' },
+      'muda o SKU do kuripe para HX-RAP-15-CACAU');
+    expect(r.acao).toBeUndefined();
+    expect(r.mensagem).toContain('já é de Rapé 15ml Nome - Cacau');
+  });
+
+  it('SKU que não está na conversa não passa (o modelo não inventa)', async () => {
+    const r = await ambiente().mais.proporCadastro(scope, { acao: 'alterar_cadastro_produto', produto: 'kuripe', novoSku: 'KUR-9', novaCategoria: '' }, 'muda o SKU do kuripe');
+    expect(r.acao).toBeUndefined();
+    expect(r.mensagem).toContain('Diga o novo SKU ou a nova categoria');
+  });
+
+  it('nome exato da categoria vence a parecida; categoria sem vínculo com o Bling não é oferecida', async () => {
+    const { mais } = ambiente();
+    const exata = await mais.proporCadastro(scope, { acao: 'alterar_cadastro_produto', produto: 'kuripe', novoSku: '', novaCategoria: 'rapés' }, 'coloca o kuripe na categoria rapés');
+    expect(exata.acao?.itens).toEqual([expect.objectContaining({ para: 'Rapés' })]);
+    const semVinculo = await mais.proporCadastro(scope, { acao: 'alterar_cadastro_produto', produto: 'kuripe', novoSku: '', novaCategoria: 'kits' }, 'coloca o kuripe na categoria kits');
+    expect(semVinculo.acao).toBeUndefined();
+    expect(semVinculo.mensagem).toContain('Não encontrei a categoria');
   });
 });
 

@@ -47,6 +47,7 @@ export function instrucoesDasFerramentas(hoje: string): string {
     'Use criar_contato mesmo sem tipo ou contribuinte informados (use nao_informado): o servidor pergunta o que faltar.',
     'Use esclarecer só quando não houver ferramenta adequada ou faltar o essencial: assunto = pedidos, estoque, produtos, contatos, vendas ou outro; pergunta = uma pergunta curta e direta em português sobre o que falta (ex.: "Qual o número do pedido?").',
     'Use alterar_preco para mudar o preço de venda de um produto: produto = nome ou SKU como escrito; preco = o novo valor em reais citado (29,90 vira 29.9).',
+    'Use alterar_cadastro_produto para mudar o SKU (código) e/ou a categoria de um produto: produto = nome ou SKU atual como escrito; novoSku = o novo SKU exatamente como escrito, ou vazio; novaCategoria = o nome da nova categoria como escrito, ou vazio.',
     'Use arquivar_produto para arquivar, inativar ou tirar da venda um produto: produto = nome ou SKU como escrito.',
     'Use emitir_nfe para emitir ou faturar a nota fiscal (NF-e) de pedidos: numeros = os números de pedido citados na conversa ou nos dados consultados.',
     'Use excluir_contato para excluir ou apagar um contato ou cliente: nome como escrito.',

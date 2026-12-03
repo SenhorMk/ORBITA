@@ -36,7 +36,7 @@ function pedeDadosPessoais(pergunta: string) {
 
 /** Ações com prévia assinada executadas pelas rotas do painel. */
 const ACOES_DO_PAINEL: ReadonlySet<string> = new Set([
-  'criar_contato', 'mudar_situacao_pedidos', 'alterar_preco', 'arquivar_produto', 'emitir_nfe', 'excluir_contato', 'lancar_despesa',
+  'criar_contato', 'mudar_situacao_pedidos', 'alterar_preco', 'alterar_cadastro_produto', 'arquivar_produto', 'emitir_nfe', 'excluir_contato', 'lancar_despesa',
 ]);
 
 type Etapa = 'agente' | 'seletor' | 'acao' | 'edicao' | 'consulta';
@@ -61,6 +61,7 @@ async function executar(ferramenta: FerramentaAssistente, { request, scope, perg
       case 'criar_contato': return responder(await acoes.proporContato(scope, ferramenta, pergunta, contexto));
       case 'mudar_situacao_pedidos': return responder(await acoes.proporSituacao(scope, ferramenta, pergunta, contexto));
       case 'alterar_preco': return responder(await mais.proporPreco(scope, ferramenta, pergunta, contexto));
+      case 'alterar_cadastro_produto': return responder(await mais.proporCadastro(scope, ferramenta, pergunta, contexto));
       case 'arquivar_produto': return responder(await mais.proporArquivar(scope, ferramenta, pergunta, contexto));
       case 'emitir_nfe': return responder(await mais.proporNfe(scope, ferramenta, pergunta, contexto));
       case 'excluir_contato': return responder(await mais.proporExcluirContato(scope, ferramenta, pergunta, contexto));
