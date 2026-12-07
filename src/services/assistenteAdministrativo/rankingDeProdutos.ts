@@ -116,10 +116,12 @@ export function ranquearProdutos<T extends ProdutoRanqueavel>(
     ...palavras(p.nome), ...palavras(p.codigo ?? ''), ...palavras(p.categoria ?? ''),
   ])]);
   const n = catalogo.length;
-  const pesos = buscadas.map((b) => {
-    const df = tokensDe.filter((t) => melhorCasamento(b, t) >= 0.6).length;
-    return Math.log(1 + n / Math.max(df, 1));
-  });
+  const frequencias = buscadas.map((b) => tokensDe.filter((t) => melhorCasamento(b, t) >= 0.6).length);
+  const conhecidos = frequencias.filter((df) => df > 0).map((df) => Math.log(1 + n / df));
+  // Palavra que não existe no catálogo ("rapé de cacau do pajé") não pode pesar mais que todas:
+  // vale o mesmo que a palavra conhecida mais comum, e o resto da referência ainda decide.
+  const pesoDoDesconhecido = conhecidos.length ? Math.min(...conhecidos) : 1;
+  const pesos = frequencias.map((df) => df > 0 ? Math.log(1 + n / df) : pesoDoDesconhecido);
   const pesoTotal = pesos.reduce((s, p) => s + p, 0);
   const candidatos: Candidato<T>[] = [];
   catalogo.forEach((produto, i) => {
@@ -141,6 +143,35 @@ export function ranquearProdutos<T extends ProdutoRanqueavel>(
     .sort((a, b) => b.pontuacao - a.pontuacao || a.produto.nome.length - b.produto.nome.length
       || a.produto.nome.localeCompare(b.produto.nome, 'pt-BR'))
     .slice(0, limite);
+}
+
+/**
+ * A referência que o modelo copiou está na conversa? Cada palavra útil dela
+ * precisa casar com alguma palavra dita (igual, prefixo, plural ou erro de
+ * digitação pequeno). Tolerante ao que o modelo muda sem inventar ("rapés de
+ * cacau" → "rapé de cacau"), mas recusa produto que ninguém citou.
+ */
+export function referenciaNaConversa(referencia: string, conversa: string): boolean {
+  const buscadas = palavras(referencia);
+  const ditas = [...new Set(palavras(conversa))];
+  const sku = compacto(referencia);
+  if (sku.length >= 3 && compacto(conversa).includes(sku)) return true;
+  // Erro de digitação só em palavras longas: "demo" não pode virar "temos".
+  return buscadas.length > 0 && buscadas.every(b => melhorCasamento(b, ditas) >= (b.length >= 5 ? 0.6 : 0.8));
+}
+
+/**
+ * Busca de produto para respostas (não para escrita): o único inequívoco, ou
+ * os parecidos perto do melhor (até `limite`), ou nada. Palavras comuns dão
+ * pontuação média a quase todo o catálogo; só os próximos do topo interessam.
+ */
+export function buscarParecidos<T extends ProdutoRanqueavel>(referencia: string, catalogo: readonly T[], limite = LIMITE_PADRAO): T[] {
+  const candidatos = ranquearProdutos(referencia, catalogo);
+  const decisao = decidirProduto(candidatos, limite);
+  if (decisao.tipo === 'nenhum') return [];
+  if (decisao.tipo === 'unico') return [decisao.candidato.produto];
+  const topo = decisao.candidatos[0].pontuacao;
+  return decisao.candidatos.filter(c => c.pontuacao >= 0.85 * topo).map(c => c.produto);
 }
 
 /**

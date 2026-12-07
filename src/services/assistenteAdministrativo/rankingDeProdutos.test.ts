@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { decidirProduto, distancia, palavras, ranquearProdutos, type ProdutoRanqueavel } from './rankingDeProdutos';
+import { buscarParecidos, decidirProduto, distancia, palavras, ranquearProdutos, referenciaNaConversa, type ProdutoRanqueavel } from './rankingDeProdutos';
 
 let seq = 0;
 const p = (nome: string, codigo: string | null, categoria: string | null = null): ProdutoRanqueavel => ({ id: `p${++seq}`, nome, codigo, categoria });
@@ -96,5 +96,31 @@ describe('decisão: seguir com um produto ou perguntar', () => {
 
   it('nada parecido', () => {
     expect(decisao('bicicleta')).toEqual({ tipo: 'nenhum' });
+  });
+});
+
+describe('jeito de falar do dia a dia (consulta e conferência da referência)', () => {
+  it('a referência copiada pelo modelo vale mesmo com plural, acento ou palavra trocada de ordem', () => {
+    expect(referenciaNaConversa('rapé de cacau', 'quanto tem dos rapes de cacau?')).toBe(true);
+    expect(referenciaNaConversa('kuripe', 'e os kuripes?')).toBe(true);
+    expect(referenciaNaConversa('HX-RAP-15-CACAU', 'estoque do hxrap15cacau')).toBe(true);
+    expect(referenciaNaConversa('ayahuasca', 'quanto tem de ayauasca')).toBe(true);
+  });
+
+  it('produto que ninguém citou não passa (o modelo não inventa)', () => {
+    expect(referenciaNaConversa('DEMO', 'Quanto temos de amostra?')).toBe(false);
+    expect(referenciaNaConversa('rapé de cravo', 'quanto tem de rapé de cacau?')).toBe(false);
+  });
+
+  it('"rapé de cacau" acha os de cacau, e não nada (o nome literal é "Rapé 15ml - Sabores Variados Nome:Cacau")', () => {
+    expect(buscarParecidos('rapé de cacau', catalogo).map((x) => x.nome)).toEqual([
+      'Rapé 15ml - Sabores Variados Nome:Cacau', 'Rapé 20ml - Sabores Variados Nome:Cacau',
+    ]);
+    expect(buscarParecidos('rapé de cacau 20ml', catalogo).map((x) => x.nome)).toEqual(['Rapé 20ml - Sabores Variados Nome:Cacau']);
+  });
+
+  it('palavra que não existe no catálogo não derruba a busca', () => {
+    expect(buscarParecidos('rapé de cacau do pajé', catalogo).map((x) => x.nome)).toContain('Rapé 15ml - Sabores Variados Nome:Cacau');
+    expect(buscarParecidos('kuripe de bambu', catalogo).map((x) => x.nome)).toEqual(['Kuripes']);
   });
 });
