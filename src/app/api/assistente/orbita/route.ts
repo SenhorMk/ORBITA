@@ -3,10 +3,11 @@ import { createSupabaseRateLimitStore } from '@/lib/rateLimitStore';
 import { resolveVerifiedOrganizationScope } from '@/lib/requestOrganizationContext';
 import { supabaseServer } from '@/lib/supabaseServer';
 import { escopoTemCapacidade, type VerifiedOrganizationScope } from '@/lib/verifiedOrganizationScope';
-import { lerSaldoDoProduto } from '@/repositories/leituraDeEstoqueAdministrativo';
+import { lerCatalogoComSaldo } from '@/repositories/leituraDeEstoqueAdministrativo';
 import { IntervaloComMuitosRegistros, leiturasDoAssistente } from '@/repositories/leiturasDoAssistenteOrbita';
 import { consultarAssistente } from '@/services/assistenteAdministrativo/consultarAssistenteOrbita';
 import { pedidoAssistente, type FerramentaAssistente, type RespostaAssistente } from '@/services/assistenteAdministrativo/contratoAssistenteOrbita';
+import { buscarParecidos } from '@/services/assistenteAdministrativo/rankingDeProdutos';
 import { limiteDoProvedor, selecionarFerramenta, tipoDaFalha } from '@/services/assistenteAdministrativo/selecionarFerramenta';
 import { consultarComAgente, precisaConsultar } from '@/services/assistenteAdministrativo/agente/agenteDoAssistente';
 import { registrarFalhaInterna } from '@/lib/observability/falhaInterna';
@@ -79,7 +80,7 @@ async function executar(ferramenta: FerramentaAssistente, { request, scope, perg
   marcar('consulta');
   return responder(await consultarAssistente(ferramenta, pergunta, hoje, {
     leituras: leiturasDoAssistente(supabaseServer, scope, sinal),
-    estoque: referencia => lerSaldoDoProduto(supabaseServer, scope, referencia),
+    estoque: async referencia => buscarParecidos(referencia, await lerCatalogoComSaldo(supabaseServer, scope)),
     detalheBling: id => bling.forVerifiedOrganization(scope).getPedido(id, sinal),
   }, contexto));
 }

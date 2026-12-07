@@ -141,7 +141,8 @@ export async function consultarAssistente(
     case 'consultar_estoque': {
       const saldo = await responderConsultaDeEstoque({ acao: 'consultar', produto: ferramenta.referencia }, citado, deps.estoque);
       if (saldo.estado === 'ambiguo') return {
-        mensagem: saldo.mensagem, fonte, detalhes: saldo.candidatos.map(p => [p.nome, p.codigo].filter(Boolean).join(' · ')),
+        mensagem: saldo.mensagem, fonte,
+        detalhes: saldo.candidatos.map(p => [p.nome, p.codigo, p.disponivel === null ? 'saldo não confirmado' : p.disponivel + ' disponíveis'].filter(Boolean).join(' · ')),
       };
       if (saldo.estado !== 'ok') return { mensagem: saldo.mensagem, fonte };
       const p = saldo.produto;

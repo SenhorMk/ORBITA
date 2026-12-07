@@ -1,3 +1,5 @@
+import { referenciaNaConversa } from './rankingDeProdutos';
+
 type Produto = { id: string; nome: string; codigo: string | null; estoque: number | null; estoque_reservado: number | null };
 type Intencao = { acao: 'consultar' | 'baixar_uma' | 'alterar' | 'esclarecer'; produto: string };
 
@@ -9,15 +11,16 @@ export async function responderConsultaDeEstoque(
   if (intencao.acao === 'alterar' || intencao.acao === 'baixar_uma') {
     return { estado: 'escrita_indisponivel', mensagem: 'A baixa pelo assistente ainda está indisponível. Seu estoque não mudou.' } as const;
   }
-  const colar = (texto: string) => texto.normalize('NFC').toLocaleLowerCase('pt-BR');
-  if (intencao.acao !== 'consultar' || intencao.produto.length < 2 || !colar(pergunta).includes(colar(intencao.produto))) {
+  if (intencao.acao !== 'consultar' || intencao.produto.trim().length < 2 || !referenciaNaConversa(intencao.produto, pergunta)) {
     return { estado: 'esclarecer', mensagem: 'Informe o nome ou o SKU do produto que quer consultar.' } as const;
   }
   const produtos = await ler(intencao.produto);
-  if (!produtos.length) return { estado: 'sem_produto', mensagem: 'Não encontrei um produto ativo com esse nome ou SKU.' } as const;
+  if (!produtos.length) return { estado: 'sem_produto', mensagem: 'Não encontrei um produto ativo parecido com "' + intencao.produto + '". Tente outra parte do nome ou o SKU.' } as const;
   if (produtos.length !== 1) {
-    return { estado: 'ambiguo', mensagem: 'Encontrei mais de um produto. Consulte usando o SKU.',
-      candidatos: produtos.slice(0, 5).map(({ nome, codigo }) => ({ nome, codigo })) } as const;
+    return { estado: 'ambiguo', mensagem: 'Encontrei ' + Math.min(produtos.length, 5) + ' produtos parecidos. O saldo de cada um:',
+      candidatos: produtos.slice(0, 5).map(({ nome, codigo, estoque, estoque_reservado }) => ({
+        nome, codigo, disponivel: estoque === null || estoque_reservado === null ? null : Math.max(0, estoque - estoque_reservado),
+      })) } as const;
   }
   const [{ id, nome, codigo, estoque, estoque_reservado }] = produtos;
   if (estoque === null || estoque_reservado === null) {

@@ -4,7 +4,7 @@ import {
   pedidoEdicao, type ItemEdicao, type PedidoEdicao, type PropostaEdicao,
   type RespostaEdicao, type ResultadoEdicao,
 } from './edicaoDeProdutosContract';
-import { decidirProduto, ranquearProdutos } from './rankingDeProdutos';
+import { decidirProduto, ranquearProdutos, referenciaNaConversa } from './rankingDeProdutos';
 import type { IntencaoTrocarNoNome } from './acoes/contratoAcoes';
 
 /** Falhas esperadas das portas são valores; nenhuma mensagem externa chega ao painel. */
@@ -66,7 +66,7 @@ class EdicaoDeProdutos {
       }
       // O modelo não pode expandir o alcance, inventar uma referência ou redigir outro valor.
       // A referência pode vir de uma pergunta anterior da conversa; alcance e valor, só da atual.
-      if (![...anteriores, pergunta].some(texto => normalizar(texto).includes(normalizar(pedido.referencia)))
+      if (!referenciaNaConversa(pedido.referencia, [...anteriores, pergunta].join(' '))
           || (pedido.selecao === 'todos' && !/\b(?:todos|todas)\b/u.test(literal))
           || (typeof pedido.valor === 'string' && !pergunta.includes(pedido.valor))
           || (typeof pedido.valor === 'number' && !pergunta.match(/-?\d+(?:[.,]\d+)?/gu)?.includes(String(pedido.valor)))) {
