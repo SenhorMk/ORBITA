@@ -109,6 +109,8 @@ export interface BlingPort {
   atualizarCampoProduto(id: string, campo: 'nome' | 'descricao', valor: string): Promise<EscritaRemota>;
   /** Saldo absoluto no depósito que constou da prévia. */
   definirSaldoNoDeposito(id: string, depositoId: number, quantidade: number): Promise<EscritaRemota>;
+  /** Saída ('S') ou entrada ('E') relativa no depósito, com observação (consignação). */
+  lancarMovimentoNoDeposito(id: string, depositoId: number, operacao: 'E' | 'S', quantidade: number, observacoes: string): Promise<EscritaRemota>;
 
   // ── Contatos ───────────────────────────────────────────────────────────
   getClientes(pagina?: number, limite?: number, dataAlteracaoInicial?: string): Promise<BlingCliente[]>;

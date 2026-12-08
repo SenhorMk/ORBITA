@@ -1438,6 +1438,19 @@ export class BlingClient implements BlingPort {
     return resposta._tag === 'Resposta' ? this.escritaConfirmada(resposta.response) : resposta;
   }
 
+  /**
+   * Movimento relativo no depósito: 'S' tira, 'E' devolve. Usado pela
+   * consignação, que não é pedido de venda — por isso não há pedido para
+   * vincular, e a observação diz de qual remessa veio. Sem retry: uma resposta
+   * perdida volta como indeterminada e a pessoa confere no Bling.
+   */
+  async lancarMovimentoNoDeposito(id: string, depositoId: number, operacao: 'E' | 'S', quantidade: number, observacoes: string): Promise<EscritaRemota> {
+    const resposta = await this.requisicaoDeCorrecao('bling.estoque.movimento-consignacao', '/estoques', 'POST', {
+      produto: { id: Number(id) }, deposito: { id: depositoId }, operacao, quantidade, observacoes,
+    });
+    return resposta._tag === 'Resposta' ? this.escritaConfirmada(resposta.response) : resposta;
+  }
+
   // Deletar um pedido no Bling ERP
   async deletePedido(id: string): Promise<unknown> {
     const url = `${this.baseUrl}/pedidos/vendas/${id}`;
