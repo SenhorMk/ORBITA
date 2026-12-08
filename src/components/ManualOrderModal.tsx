@@ -5,7 +5,11 @@ import { HelpContext } from '@/components/help/HelpContext';
 import { useState, useEffect, useDeferredValue } from "react";
 import { Modal, RodapeDeModal } from '@/components/ui/modal';
 import { supabase } from '@/lib/supabaseClient';
-import { Search, Plus, Trash2, CheckCircle2, Loader2, AlertCircle } from 'lucide-react';
+import { Search, Plus, Trash2, CheckCircle2, Loader2, AlertCircle, UserPlus, X } from 'lucide-react';
+import type { Cliente } from '@/types';
+import { ClienteEditModal } from './ClienteEditModal';
+import { CampoDeBusca } from './vendas/CampoDeBusca';
+import { buscarClientes, buscarProdutosDoPedido, disponivelDoProduto } from './vendas/buscaDoPedido';
 import { useManualOrderSubmit, type ItemPedidoManual } from './useManualOrderSubmit';
 import { PendenciasDeVendaManual } from './PendenciasDeVendaManual';
 import { HelpInfo } from '@/components/help/HelpInfo';
@@ -28,6 +32,8 @@ interface ClienteOption {
   id: string;
   nome: string;
   bling_id: string;
+  cpf_cnpj?: string | null;
+  telefone?: string | null;
 }
 
 interface ProdutoOption {
@@ -53,18 +59,20 @@ interface ProdutoOption {
 async function loadManualOrderFormData(
   setClientes: (clientes: ClienteOption[]) => void,
   setProdutos: (produtos: ProdutoOption[]) => void,
-): Promise<void> {
+): Promise<ClienteOption[]> {
   const [clientesRes, produtosRes] = await Promise.all([
     // Contato excluído no Bling, ou com exclusão aguardando conferência (PRE-005),
     // não é oferecido; o servidor recusa de novo.
-    supabase.from('clientes').select('id, nome, bling_id')
+    supabase.from('clientes').select('id, nome, bling_id, cpf_cnpj, telefone')
       .is('excluido_no_bling_em', null).is('exclusao_pendente_desde', null).order('nome'),
     // Só produtos vendáveis: arquivado ou inativo não é oferecido (o servidor recusa de novo).
     supabase.from('produtos').select('id, nome, codigo, preco, estoque, estoque_reservado, bling_id').eq('situacao', 'ativo').order('nome'),
   ]);
 
-  if (clientesRes.data) setClientes(clientesRes.data as ClienteOption[]);
+  const clientes = (clientesRes.data ?? null) as ClienteOption[] | null;
+  if (clientes) setClientes(clientes);
   if (produtosRes.data) setProdutos(produtosRes.data as ProdutoOption[]);
+  return clientes ?? [];
 }
 
 /**
@@ -127,6 +135,18 @@ function useManualOrderItems(
     }));
   };
 
+  const setItemQty = (produtoId: string, quantidade: number) => {
+    if (!Number.isFinite(quantidade)) return;
+    setItens(prev => prev.map(i => {
+      if (i.produto_id !== produtoId) return i;
+      if (quantidade > i.max_quantidade) {
+        setError(`Estoque máximo para ${i.nome} é ${i.max_quantidade}`);
+        return { ...i, quantidade: i.max_quantidade };
+      }
+      return { ...i, quantidade: Math.max(1, Math.floor(quantidade)) };
+    }));
+  };
+
   const removeItem = (produtoId: string) => {
     setItens(prev => prev.filter(i => i.produto_id !== produtoId));
   };
@@ -135,7 +155,7 @@ function useManualOrderItems(
     return itens.reduce((acc, item) => acc + (item.quantidade * item.valor_unitario), 0);
   };
 
-  return { itens, setItens, addItem, updateItemQty, removeItem, calculateTotal };
+  return { itens, setItens, addItem, updateItemQty, setItemQty, removeItem, calculateTotal };
 }
 
 interface ManualOrderFormFieldsProps {
@@ -155,6 +175,7 @@ interface ManualOrderFormFieldsProps {
   setFrete: (value: number | '') => void;
   observacoes: string;
   setObservacoes: (value: string) => void;
+  onNovoContato: () => void;
 }
 
 /** Coluna esquerda do formulário: cliente, busca/adição de produto, forma de pagamento, desconto/frete e observações. */
@@ -164,62 +185,96 @@ function ManualOrderFormFields(props: ManualOrderFormFieldsProps) {
     searchProduto, setSearchProduto, deferredSearchProduto, addItem,
     formaPagamento, setFormaPagamento,
     desconto, setDesconto, frete, setFrete,
-    observacoes, setObservacoes,
+    observacoes, setObservacoes, onNovoContato,
   } = props;
+  const [textoCliente, setTextoCliente] = useState('');
+  const deferredTextoCliente = useDeferredValue(textoCliente);
+  const clienteEscolhido = clientes.find(c => c.id === selectedCliente) ?? null;
 
   return (
     <div className="space-y-5">
-      <div>
-        <label htmlFor="manual-order-cliente" className="text-xs font-bold text-slate-300 uppercase tracking-wider block mb-1.5">Cliente</label>
-        <select
-          id="manual-order-cliente"
-          className="w-full px-4 py-2.5 rounded-2xl glass-input text-sm outline-none font-medium text-white bg-transparent"
-          value={selectedCliente}
-          onChange={e => setSelectedCliente(e.target.value)}
-        >
-          <option value="">Selecione um cliente...</option>
-          {clientes.map(c => (
-            <option key={c.id} value={c.id}>{c.nome}</option>
-          ))}
-        </select>
-      </div>
-
-      <div className="relative">
-        <label htmlFor="manual-order-buscar-produto" className="text-xs font-bold text-slate-300 uppercase tracking-wider block mb-1.5">Buscar Produto</label>
-        <div className="relative">
-          <input
-            id="manual-order-buscar-produto"
-            type="text"
-            placeholder="Nome ou SKU..."
-            className="w-full pl-11 pr-4 py-2.5 rounded-2xl glass-input text-sm outline-none font-medium text-white placeholder:text-slate-500"
-            value={searchProduto}
-            onChange={e => setSearchProduto(e.target.value)}
-          />
-          <Search className="w-4 h-4 text-slate-400 absolute left-4 top-3" />
-        </div>
-
-        {deferredSearchProduto.length > 1 && (
-          <div className="mt-2 border border-white/10 rounded-2xl max-h-48 overflow-y-auto bg-slate-900/95 backdrop-blur-xl shadow-2xl absolute z-20 w-full overflow-hidden custom-scrollbar">
-            {produtos
-              .filter(p => p.nome.toLowerCase().includes(deferredSearchProduto.toLowerCase()) || p.codigo?.toLowerCase().includes(deferredSearchProduto.toLowerCase()))
-              .slice(0, 10)
-              .map(p => (
-              <button
-                type="button"
-                key={p.id}
-                className="w-full p-3 hover:bg-white/5 border-b border-white/5 flex justify-between items-center text-sm cursor-pointer transition-colors text-left"
-                onClick={() => addItem(p.id)}
-              >
-                <div>
-                  <p className="font-medium text-slate-200">{p.nome}</p>
-                  <p className="text-xs text-slate-500">SKU: {p.codigo || 'N/A'} <span className="mx-1">•</span> Disp: {(p.estoque ?? 0) - (p.estoque_reservado ?? 0)}</p>
-                </div>
-                <Plus className="w-4 h-4 text-blue-400" />
-              </button>
-            ))}
+      {clienteEscolhido ? (
+        <div>
+          <span className="text-xs font-bold text-slate-300 uppercase tracking-wider block mb-1.5">Cliente</span>
+          <div className="flex items-center justify-between gap-3 px-4 py-2.5 rounded-2xl glass-input">
+            <div className="min-w-0">
+              <p className="text-sm font-medium text-white truncate">{clienteEscolhido.nome}</p>
+              {(clienteEscolhido.cpf_cnpj || clienteEscolhido.telefone) && (
+                <p className="text-xs text-slate-500 truncate">{[clienteEscolhido.cpf_cnpj, clienteEscolhido.telefone].filter(Boolean).join(' · ')}</p>
+              )}
+            </div>
+            <button
+              type="button"
+              onClick={() => { setSelectedCliente(''); setTextoCliente(''); }}
+              className="text-slate-400 hover:text-white p-1 rounded-lg transition"
+              aria-label="Trocar cliente"
+              title="Trocar cliente"
+            >
+              <X className="w-4 h-4" />
+            </button>
           </div>
-        )}
-      </div>
+        </div>
+      ) : (
+        <CampoDeBusca
+          rotulo="Cliente"
+          placeholder="Nome, CPF/CNPJ ou telefone..."
+          texto={textoCliente}
+          onTextoChange={setTextoCliente}
+          resultados={buscarClientes(deferredTextoCliente, clientes)}
+          chave={c => c.id}
+          abrirSemTexto
+          onEscolher={c => { setSelectedCliente(c.id); setTextoCliente(''); }}
+          vazio={<span>Nenhum contato parecido. Use <strong>Novo contato</strong> para cadastrar.</span>}
+          renderItem={c => (
+            <div>
+              <p className="font-medium text-slate-200">{c.nome}</p>
+              {(c.cpf_cnpj || c.telefone) && (
+                <p className="text-xs text-slate-500">{[c.cpf_cnpj, c.telefone].filter(Boolean).join(' · ')}</p>
+              )}
+            </div>
+          )}
+          acao={
+            <button
+              type="button"
+              onClick={onNovoContato}
+              className="orbita-chip cursor-pointer whitespace-nowrap"
+              title="Cadastrar um contato novo sem sair do pedido"
+            >
+              <UserPlus className="w-4 h-4" />
+              Novo contato
+            </button>
+          }
+        />
+      )}
+
+      <CampoDeBusca
+        rotulo="Buscar Produto"
+        placeholder="Parte do nome ou SKU..."
+        texto={searchProduto}
+        onTextoChange={setSearchProduto}
+        resultados={buscarProdutosDoPedido(deferredSearchProduto, produtos)}
+        chave={p => p.id}
+        desabilitado={p => disponivelDoProduto(p) <= 0}
+        onEscolher={p => addItem(p.id)}
+        vazio="Nenhum produto ativo parecido. Tente outra parte do nome ou o SKU."
+        renderItem={p => {
+          const disponivel = disponivelDoProduto(p);
+          return (
+            <div className="flex justify-between items-center gap-3">
+              <div className="min-w-0">
+                <p className="font-medium text-slate-200 truncate">{p.nome}</p>
+                <p className="text-xs text-slate-500">SKU: {p.codigo || 'N/A'} <span className="mx-1">•</span> R$ {Number(p.preco).toFixed(2)}</p>
+              </div>
+              <div className="flex items-center gap-2 shrink-0">
+                <span className={`text-xs font-bold px-2 py-0.5 rounded-lg ${disponivel > 0 ? 'bg-emerald-500/15 text-emerald-300' : 'bg-rose-500/15 text-rose-300'}`}>
+                  {disponivel > 0 ? `${disponivel} disp.` : 'sem estoque'}
+                </span>
+                {disponivel > 0 && <Plus className="w-4 h-4 text-blue-400" />}
+              </div>
+            </div>
+          );
+        }}
+      />
 
       <div>
         <HelpContext ajudaId="vendas.pagamento">
@@ -319,12 +374,13 @@ interface ManualOrderItemsPanelProps {
   desconto: number | '';
   frete: number | '';
   updateItemQty: (produtoId: string, delta: number) => void;
+  setItemQty: (produtoId: string, quantidade: number) => void;
   removeItem: (produtoId: string) => void;
   calculateTotal: () => number;
 }
 
 /** Painel lateral com a lista de itens do pedido manual, controles de quantidade e o resumo de totais. */
-function ManualOrderItemsPanel({ itens, desconto, frete, updateItemQty, removeItem, calculateTotal }: ManualOrderItemsPanelProps) {
+function ManualOrderItemsPanel({ itens, desconto, frete, updateItemQty, setItemQty, removeItem, calculateTotal }: ManualOrderItemsPanelProps) {
   return (
     <div className="border border-white/10 rounded-3xl p-6 bg-white/[0.02] flex flex-col h-full min-h-[400px]">
       <h3 className="text-sm font-bold text-slate-200 uppercase tracking-wider mb-4 border-b border-white/10 pb-3">Itens do Pedido</h3>
@@ -342,13 +398,21 @@ function ManualOrderItemsPanel({ itens, desconto, frete, updateItemQty, removeIt
             <div key={item.produto_id} className="bg-white/[0.03] p-4 rounded-2xl border border-white/5 flex items-center justify-between hover:bg-white/5 transition-colors">
               <div className="flex-1 min-w-0 pr-4">
                 <p className="text-sm font-bold text-slate-200 truncate">{item.nome}</p>
-                <p className="text-xs text-slate-500 font-mono mt-0.5">R$ {item.valor_unitario.toFixed(2)}</p>
+                <p className="text-xs text-slate-500 font-mono mt-0.5">R$ {item.valor_unitario.toFixed(2)} <span className="mx-1">•</span> máx. {item.max_quantidade}</p>
               </div>
 
               <div className="flex items-center gap-3">
                 <div className="flex items-center glass-card rounded-xl border border-white/10 overflow-hidden">
                   <button onClick={() => updateItemQty(item.produto_id, -1)} className="px-3 py-1.5 text-slate-400 hover:text-white hover:bg-white/5 transition">-</button>
-                  <span className="text-sm font-bold px-3 min-w-[2.5rem] text-center text-white border-x border-white/5">{item.quantidade}</span>
+                  <input
+                    type="number"
+                    min={1}
+                    max={item.max_quantidade}
+                    aria-label={`Quantidade de ${item.nome}`}
+                    value={item.quantidade}
+                    onChange={e => setItemQty(item.produto_id, Number(e.target.value))}
+                    className="w-14 text-sm font-bold py-1.5 text-center text-white bg-transparent border-x border-white/5 outline-none [appearance:textfield] [&::-webkit-inner-spin-button]:appearance-none [&::-webkit-outer-spin-button]:appearance-none"
+                  />
                   <button onClick={() => updateItemQty(item.produto_id, 1)} className="px-3 py-1.5 text-slate-400 hover:text-white hover:bg-white/5 transition">+</button>
                 </div>
 
@@ -423,7 +487,8 @@ export function ManualOrderModal({ open, onOpenChange, onSuccess, organizacaoId 
   const [searchProduto, setSearchProduto] = useState('');
   const deferredSearchProduto = useDeferredValue(searchProduto);
 
-  const { itens, setItens, addItem, updateItemQty, removeItem, calculateTotal } = useManualOrderItems(produtos, setError, setSearchProduto);
+  const [novoContatoAberto, setNovoContatoAberto] = useState(false);
+  const { itens, setItens, addItem, updateItemQty, setItemQty, removeItem, calculateTotal } = useManualOrderItems(produtos, setError, setSearchProduto);
 
   const { loading, handleSubmit } = useManualOrderSubmit({
     syncBling, selectedCliente, formaPagamento, desconto, frete, observacoes, itens,
@@ -458,6 +523,16 @@ export function ManualOrderModal({ open, onOpenChange, onSuccess, organizacaoId 
       isMounted = false;
     };
   }, [open]);
+
+  /**
+   * O contato acabou de ser criado pelo servidor: recarrega a lista (que vem do
+   * banco, com o id local) e já o deixa escolhido, sem perder o resto do pedido.
+   */
+  const selecionarContatoNovo = async (novo: Cliente) => {
+    const lista = await loadManualOrderFormData(setClientes, setProdutos).catch(() => [] as ClienteOption[]);
+    const achado = lista.find(c => (novo.id && c.id === novo.id) || (novo.bling_id && c.bling_id === novo.bling_id));
+    if (achado) setSelectedCliente(achado.id);
+  };
 
   return (
     <Modal
@@ -529,6 +604,7 @@ export function ManualOrderModal({ open, onOpenChange, onSuccess, organizacaoId 
             setFrete={setFrete}
             observacoes={observacoes}
             setObservacoes={setObservacoes}
+            onNovoContato={() => setNovoContatoAberto(true)}
           />
 
           <ManualOrderItemsPanel
@@ -536,10 +612,20 @@ export function ManualOrderModal({ open, onOpenChange, onSuccess, organizacaoId 
             desconto={desconto}
             frete={frete}
             updateItemQty={updateItemQty}
+            setItemQty={setItemQty}
             removeItem={removeItem}
             calculateTotal={calculateTotal}
           />
         </div>
+
+        {novoContatoAberto && (
+          <ClienteEditModal
+            isOpen
+            cliente={null}
+            onClose={() => setNovoContatoAberto(false)}
+            onSave={(novo) => { void selecionarContatoNovo(novo); }}
+          />
+        )}
     </Modal>
   );
 }
