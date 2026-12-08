@@ -60,6 +60,20 @@ describe('novo pedido: busca de cliente e produto', () => {
     expect(screen.getByRole('spinbutton', { name: 'Quantidade de Etiqueta Kumbaya Portal de Luz' })).toHaveValue(1);
   });
 
+  it('Esc com a lista aberta fecha só a lista, não o pedido', async () => {
+    localStorage.clear();
+    const user = userEvent.setup(), onOpenChange = vi.fn();
+    render(<ManualOrderModal open onOpenChange={onOpenChange} organizacaoId={ORG} />);
+
+    const campo = screen.getByRole('combobox', { name: 'Buscar Produto' });
+    await user.type(campo, 'kumbaya');
+    expect(campo).toHaveAttribute('aria-expanded', 'true');
+    await user.keyboard('{Escape}');
+
+    expect(campo).toHaveAttribute('aria-expanded', 'false');
+    expect(onOpenChange).not.toHaveBeenCalled();
+  });
+
   it('o botão Novo contato abre o cadastro sem fechar o pedido', async () => {
     localStorage.clear();
     const user = userEvent.setup();
