@@ -535,6 +535,11 @@
       "order": 107,
       "path": "../database/104_assistente_edicao_produtos.sql",
       "sha256": "2b001c13f3c48999e8c5c183144895db2632c8e3c9fd1a2048aeb66b12db1b0f"
+    },
+    {
+      "order": 108,
+      "path": "../database/105_consignacao.sql",
+      "sha256": "7a6a6fb34fa2a6465f928cdf040e18a94eeba6fa128f7f2d619b7d356a3759af"
     }
   ],
   "references": [
