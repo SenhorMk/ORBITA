@@ -111,6 +111,7 @@ declare
   v_valor numeric(12,2);
   v_data date;
   v_cliente text;
+  v_origem text[];
 begin
   perform 1 from public.organizacoes o where o.id = p_org and o.status = 'active';
   if not found then raise exception 'Organização indisponível.' using errcode = '42501'; end if;
@@ -168,21 +169,33 @@ begin
   if not found then raise exception 'Remessa não encontrada.' using errcode = 'P0002'; end if;
 
   -- Desfecho de um lançamento no Bling: a saída de um item, ou um item de uma devolução.
+  -- Com `conferido`, é a pessoa dizendo o que viu no Bling sobre um lançamento
+  -- indeterminado: entrou (lancado) ou não entrou (falhou, e pode ser reenviado).
   if p_operacao = 'registrar_bling' then
-    if p_dados->>'estado' not in ('lancado','indeterminado','falhou') then
-      raise exception 'Estado inválido.' using errcode = '22023';
+    if p_dados->>'conferido' = 'true' then
+      if p_dados->>'estado' not in ('lancado','falhou') then
+        raise exception 'Estado inválido.' using errcode = '22023';
+      end if;
+      v_origem := array['indeterminado'];
+    else
+      if p_dados->>'estado' not in ('lancado','indeterminado','falhou') then
+        raise exception 'Estado inválido.' using errcode = '22023';
+      end if;
+      v_origem := array['pendente','falhou'];
     end if;
     if nullif(p_dados->>'eventoId','') is null then
       update public.consignacao_itens i set bling_saida = p_dados->>'estado'
-        where i.id = (p_dados->>'itemId')::uuid and i.consignacao_id = v.id and i.bling_saida in ('pendente','falhou');
+        where i.id = (p_dados->>'itemId')::uuid and i.consignacao_id = v.id and i.bling_saida = any(v_origem);
     else
       update public.consignacao_eventos e set itens = (
-          select jsonb_agg(case when x->>'itemId' = p_dados->>'itemId' and x->>'bling' in ('pendente','falhou')
+          select jsonb_agg(case when x->>'itemId' = p_dados->>'itemId' and x->>'bling' = any(v_origem)
                                 then x || jsonb_build_object('bling', p_dados->>'estado') else x end order by n)
           from jsonb_array_elements(e.itens) with ordinality t(x, n))
-        where e.id = (p_dados->>'eventoId')::uuid and e.consignacao_id = v.id and e.tipo = 'devolucao';
+        where e.id = (p_dados->>'eventoId')::uuid and e.consignacao_id = v.id and e.tipo = 'devolucao'
+          and exists (select 1 from jsonb_array_elements(e.itens) y
+                      where y->>'itemId' = p_dados->>'itemId' and y->>'bling' = any(v_origem));
     end if;
-    if not found then raise exception 'Lançamento não está pendente.' using errcode = '22023'; end if;
+    if not found then raise exception 'Lançamento não está nesse estado.' using errcode = '22023'; end if;
     return 'null'::jsonb;
   end if;
 

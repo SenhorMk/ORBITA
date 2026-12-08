@@ -539,7 +539,7 @@
     {
       "order": 108,
       "path": "../database/105_consignacao.sql",
-      "sha256": "7a6a6fb34fa2a6465f928cdf040e18a94eeba6fa128f7f2d619b7d356a3759af"
+      "sha256": "dd2b880aef12fa36e7b7d24ad6cb78bb91b124235c1ee9ced28cacb0553ef5ea"
     }
   ],
   "references": [

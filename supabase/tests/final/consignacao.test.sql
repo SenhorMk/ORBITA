@@ -5,7 +5,7 @@
 -- devolve estoque; encerrar exige loja vazia e nada vendido a receber.
 begin;
 set local request.jwt.claim.role='service_role';
-select plan(30);
+select plan(33);
 
 insert into auth.users(id,email) values
  ('a1050000-0000-4000-8000-000000000001','dono105@orbita.test'),
@@ -93,6 +93,15 @@ select throws_ok($$select pg_temp.op('devolucao',(select remessa from ids),jsonb
   jsonb_build_object('itemId',(select rape from ids),'quantidade',1))))$$,'22023',null,'devolução maior que o que está na loja');
 select lives_ok($$select pg_temp.op('registrar_bling',(select remessa from ids),
   jsonb_build_object('itemId',(select rape from ids),'estado','lancado'))$$,'saída no Bling registrada');
+
+-- Lançamento indeterminado: só sai desse estado pela conferência da pessoa.
+select lives_ok($$select pg_temp.op('registrar_bling',(select remessa from ids),
+  jsonb_build_object('itemId',(select kuripe from ids),'estado','indeterminado'))$$,'resposta perdida fica indeterminada');
+select throws_ok($$select pg_temp.op('registrar_bling',(select remessa from ids),
+  jsonb_build_object('itemId',(select kuripe from ids),'estado','lancado'))$$,'22023',null,
+  'indeterminado não é sobrescrito por um reenvio');
+select lives_ok($$select pg_temp.op('registrar_bling',(select remessa from ids),
+  jsonb_build_object('itemId',(select kuripe from ids),'estado','lancado','conferido',true))$$,'conferido no Bling: entrou');
 
 -- 27-30. Encerrar com loja vazia e nada vendido a receber (4×12 = 48 vendidos, 50 pagos).
 select lives_ok($$select pg_temp.op('encerrar',(select remessa from ids))$$,'encerra com loja vazia e pago');

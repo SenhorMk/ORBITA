@@ -43,6 +43,8 @@ export const operacaoDaRemessaSchema = z.discriminatedUnion('operacao', [
   }),
   z.object({ operacao: z.literal('encerrar'), observacao: z.string().trim().max(500).optional() }),
   z.object({ operacao: z.literal('reenviar_bling') }),
+  /** A pessoa conferiu no Bling um lançamento indeterminado: entrou ou não. */
+  z.object({ operacao: z.literal('conferir_bling'), itemId: uuid, eventoId: uuid.nullable(), entrou: z.boolean() }),
 ]);
 
 export type NovaRemessa = z.infer<typeof novaRemessaSchema>;
@@ -147,6 +149,13 @@ export async function operarRemessa(
     if (pendentes === null) return { _tag: 'recusado', status: 404, mensagem: 'Remessa não encontrada.' };
     const bling = await lancarNoBling(portas, scope, consignacaoId, pendentes.numero, pendentes.lancamentos);
     return { _tag: 'ok', id: consignacaoId, bling };
+  }
+
+  if (pedido.operacao === 'conferir_bling') {
+    const resultado = await portas.rpc(scope, 'registrar_bling', consignacaoId, {
+      itemId: pedido.itemId, eventoId: pedido.eventoId, estado: pedido.entrou ? 'lancado' : 'falhou', conferido: true,
+    });
+    return resultado._tag === 'ok' ? { _tag: 'ok', id: consignacaoId } : resultado;
   }
 
   const { operacao, ...dados } = pedido;

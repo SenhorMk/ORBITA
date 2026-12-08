@@ -98,6 +98,14 @@ describe('operarRemessa', () => {
     expect(rpc).toHaveBeenCalledWith(scope, 'registrar_bling', REMESSA, { itemId: ITEM_A, eventoId: EVENTO, estado: 'lancado' });
   });
 
+  it('conferência de lançamento indeterminado: "não entrou" volta a ser reenviável', async () => {
+    const { portas: p, rpc, lancar } = portas();
+    await operarRemessa(p, scope, REMESSA, { operacao: 'conferir_bling', itemId: ITEM_B, eventoId: null, entrou: false });
+
+    expect(rpc).toHaveBeenCalledWith(scope, 'registrar_bling', REMESSA, { itemId: ITEM_B, eventoId: null, estado: 'falhou', conferido: true });
+    expect(lancar).not.toHaveBeenCalled();
+  });
+
   it('reenviar só lança o que está pendente ou falhou', async () => {
     const { portas: p, lancar } = portas({
       pendentes: async () => ({ numero: 7, lancamentos: [{ itemId: ITEM_B, blingId: '902', quantidade: 2, eventoId: null }] }),

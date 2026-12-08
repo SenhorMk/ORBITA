@@ -26,7 +26,7 @@ const ROTULO_DO_EVENTO: Record<string, string> = {
 const ROTULO_DO_BLING: Record<string, string> = {
   pendente: 'Bling pendente',
   falhou: 'Bling recusou',
-  indeterminado: 'Conferir no Bling',
+  indeterminado: 'Sem confirmação no Bling',
 };
 
 function hoje(): string {
@@ -43,7 +43,23 @@ function Indicador({ rotulo, valor, destaque }: { rotulo: string; valor: string;
 }
 
 /** Tabela de itens (enviado, devolvido, vendido, na loja) e histórico de acertos. */
-function ItensEHistorico({ remessa }: { readonly remessa: RemessaComResumo }) {
+/** "Conferi no Bling": para um lançamento sem confirmação, a pessoa diz o que viu lá. */
+function ConferirNoBling({ rotulo, onConferir }: { readonly rotulo: string; readonly onConferir: (entrou: boolean) => void }) {
+  return (
+    <span className="flex flex-wrap items-center gap-1 text-[11px] text-amber-300">
+      {rotulo}:
+      <button type="button" className="underline hover:text-amber-200" onClick={() => onConferir(true)}>entrou</button>
+      ·
+      <button type="button" className="underline hover:text-amber-200" onClick={() => onConferir(false)}>não entrou</button>
+    </span>
+  );
+}
+
+function ItensEHistorico({ remessa, onConferirBling }: {
+  readonly remessa: RemessaComResumo;
+  readonly onConferirBling: (itemId: string, eventoId: string | null, entrou: boolean) => void;
+}) {
+  const nomeDoItem = (itemId: string) => remessa.itens.find(i => i.id === itemId)?.nome ?? 'item';
   return (
     <>
       <section>
@@ -56,7 +72,12 @@ function ItensEHistorico({ remessa }: { readonly remessa: RemessaComResumo }) {
             {remessa.itens.map(item => (
               <tr key={item.id} className="border-t border-white/5 text-center text-slate-300">
                 <td className="text-left py-2 text-slate-200">{item.nome}
-                  {item.blingSaida !== 'lancado' && <span className="block text-[11px] text-amber-300">{ROTULO_DO_BLING[item.blingSaida]}</span>}
+                  {item.blingSaida === 'indeterminado' && (
+                    <ConferirNoBling rotulo="Saída no Bling sem confirmação" onConferir={entrou => onConferirBling(item.id, null, entrou)} />
+                  )}
+                  {item.blingSaida !== 'lancado' && item.blingSaida !== 'indeterminado' && (
+                    <span className="block text-[11px] text-amber-300">{ROTULO_DO_BLING[item.blingSaida]}</span>
+                  )}
                 </td>
                 <td>{item.enviada}</td><td>{item.devolvida}</td><td>{item.vendida}</td>
                 <td className="font-bold text-white">{naLoja(item)}</td>
@@ -72,11 +93,15 @@ function ItensEHistorico({ remessa }: { readonly remessa: RemessaComResumo }) {
         {remessa.eventos.length === 0 ? <p className="text-sm text-slate-500">Nenhum acerto ainda.</p> : (
           <ul className="space-y-1.5 text-sm">
             {remessa.eventos.map(evento => (
-              <li key={evento.id} className="flex justify-between gap-3 text-slate-300">
+              <li key={evento.id} className="flex flex-wrap justify-between gap-x-3 text-slate-300">
                 <span>{diaCurto(evento.data)} · {ROTULO_DO_EVENTO[evento.tipo]}{evento.formaPagamento ? ` (${evento.formaPagamento})` : ''}
                   {evento.tipo === 'devolucao' && ` · ${evento.itens.reduce((s, i) => s + (i.quantidade ?? 0), 0)} pç`}
                 </span>
                 {evento.valor !== null && <span className="font-mono text-emerald-300">{brl(evento.valor)}</span>}
+                {evento.itens.filter(i => i.bling === 'indeterminado').map(i => (
+                  <ConferirNoBling key={i.itemId} rotulo={`Entrada de ${nomeDoItem(i.itemId)} no Bling sem confirmação`}
+                    onConferir={entrou => onConferirBling(i.itemId, evento.id, entrou)} />
+                ))}
               </li>
             ))}
           </ul>
@@ -248,7 +273,7 @@ export function DrawerDaRemessa({ remessa, onFechar, onAlterada }: DrawerDaRemes
           <div className="text-sm text-amber-300 bg-amber-500/10 border border-amber-500/20 rounded-2xl p-3 space-y-2">
             <p className="flex items-start gap-2"><AlertTriangle className="w-4 h-4 mt-0.5 shrink-0" />
               {resumo.pendenciasNoBling} lançamento(s) de estoque não confirmados no Bling.
-              {resumo.indeterminadosNoBling > 0 && ' Os marcados "Conferir no Bling" podem ter entrado: confira lá antes de reenviar.'}
+              {resumo.indeterminadosNoBling > 0 && ' Os sem confirmação podem ter entrado: confira no Bling e marque "entrou" ou "não entrou" em cada um.'}
             </p>
             <button type="button" disabled={enviando} onClick={() => { void enviar({ operacao: 'reenviar_bling' }, 'Lançamentos reenviados ao Bling.'); }}
               className="orbita-chip cursor-pointer">Reenviar pendentes e recusados</button>
@@ -294,7 +319,13 @@ export function DrawerDaRemessa({ remessa, onFechar, onAlterada }: DrawerDaRemes
           />
         )}
 
-        <ItensEHistorico remessa={remessa} />
+        <ItensEHistorico
+          remessa={remessa}
+          onConferirBling={(itemId, eventoId, entrou) => {
+            void enviar({ operacao: 'conferir_bling', itemId, eventoId, entrou },
+              entrou ? 'Marcado como lançado no Bling.' : 'Marcado como não lançado: use "Reenviar" para lançar.');
+          }}
+        />
       </div>
     </Modal>
   );
