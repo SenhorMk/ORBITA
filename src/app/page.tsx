@@ -34,6 +34,8 @@ import { ProductDetailModal } from '@/components/ProductDetailModal';
 import { useProdutoNoModal } from '@/components/produtos/useProdutoNoModal';
 import { escopoDaLeitura as comporEscopoDaLeitura, useSessaoComGeracao } from '@/components/sessao/geracaoDaSessao';
 import { ClienteEditModal } from '@/components/ClienteEditModal';
+import { AbasDeVisao } from '@/components/ui/AbasDeVisao';
+import { Consignacoes } from '@/components/vendas/consignacao/Consignacoes';
 import { ManualOrderModal } from '@/components/ManualOrderModal';
 import { StartupLoader } from '@/components/StartupLoader';
 import { FinanceiroTab } from '@/components/financeiro/FinanceiroTab';
@@ -235,6 +237,7 @@ export default function Home() {
 
 
   // Navegação do Painel (Abas)
+  const [visaoDeVendas, setVisaoDeVendas] = useState<'pedidos' | 'consignacoes'>('pedidos');
   const [activeTab, setActiveTab] = useState<
     'dashboard' | 'sales' | 'inventory' | 'contacts' | 'finance' | 'sac' | 'organization' | 'integrations' | 'billing'
   >('dashboard');
@@ -675,7 +678,7 @@ export default function Home() {
             </HelpContext>
           )}
 
-          {activeTab === 'sales' && (
+          {activeTab === 'sales' && visaoDeVendas === 'pedidos' && (
             <button
               type="button"
               onClick={() => setIsManualOrderOpen(true)}
@@ -756,8 +759,19 @@ export default function Home() {
         )}
 
 
-        {/* TAB 2: VENDAS & PEDIDOS */}
+        {/* TAB 2: VENDAS & PEDIDOS — pedidos ou consignações */}
         {activeTab === 'sales' && (
+          <AbasDeVisao
+            rotulo="Pedidos ou consignações"
+            abas={[{ id: 'pedidos', rotulo: 'Pedidos' }, { id: 'consignacoes', rotulo: 'Consignações' }]}
+            ativa={visaoDeVendas}
+            onMudar={setVisaoDeVendas}
+          />
+        )}
+        {activeTab === 'sales' && visaoDeVendas === 'consignacoes' && (
+          <Consignacoes organizacaoId={organizacaoConfirmada} />
+        )}
+        {activeTab === 'sales' && visaoDeVendas === 'pedidos' && (
           <VendasEPedidos
             pedidos={data?.pedidos ?? null}
             carregando={isLoading}
