@@ -28,7 +28,7 @@ interface ManualOrderModalProps {
   organizacaoId: string | null;
 }
 
-interface ClienteOption {
+export interface ClienteOption {
   id: string;
   nome: string;
   bling_id: string;
@@ -36,7 +36,7 @@ interface ClienteOption {
   telefone?: string | null;
 }
 
-interface ProdutoOption {
+export interface ProdutoOption {
   id: string;
   nome: string;
   codigo?: string;
@@ -56,7 +56,7 @@ interface ProdutoOption {
  * servidor busca cliente, produtos e preços de novo dentro da organização
  * ativa verificada.
  */
-async function loadManualOrderFormData(
+export async function loadManualOrderFormData(
   setClientes: (clientes: ClienteOption[]) => void,
   setProdutos: (produtos: ProdutoOption[]) => void,
 ): Promise<ClienteOption[]> {
