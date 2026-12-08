@@ -80,6 +80,17 @@ export function Modal({
 }: ModalProps) {
   const ehDrawer = tamanho === 'drawer';
   const naoDispensar = dispensavel ? undefined : (evento: Event) => evento.preventDefault();
+  // Esc com uma lista de sugestões aberta (campo combobox expandido) só fecha a
+  // lista: o Radix escuta o Esc no documento antes do campo, e sem isto o
+  // modal inteiro fechava junto, levando o que já estava preenchido.
+  const aoApertarEsc = (evento: KeyboardEvent) => {
+    const alvo = evento.target;
+    if (alvo instanceof HTMLElement && alvo.getAttribute('role') === 'combobox' && alvo.getAttribute('aria-expanded') === 'true') {
+      evento.preventDefault();
+      return;
+    }
+    naoDispensar?.(evento);
+  };
 
   return (
     <DialogPrimitive.Root open={aberto} onOpenChange={onAbertoChange}>
@@ -100,7 +111,7 @@ export function Modal({
             backdropFilter: 'blur(var(--blur-modal)) saturate(1.4)',
             WebkitBackdropFilter: 'blur(var(--blur-modal)) saturate(1.4)',
           }}
-          onEscapeKeyDown={naoDispensar}
+          onEscapeKeyDown={aoApertarEsc}
           onPointerDownOutside={naoDispensar}
           onInteractOutside={naoDispensar}
         >
