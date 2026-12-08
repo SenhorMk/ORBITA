@@ -18,6 +18,7 @@ import type {
 } from './blingPort';
 import { dadosFiscaisDoContatoSchema, type ContatoTipo, type IndicadorIe } from '../lib/config/clienteContract';
 import {
+  blingErrorBodySchema,
   blingFailure,
   parseBlingFailure,
   type BuscaDePedidoPorNumeroLoja,
@@ -43,6 +44,7 @@ import type {
 } from '../lib/integrations/bling/operacaoRemotaContract';
 import { codigoDaSituacaoDaContaSchema } from '../lib/integrations/bling/situacaoDaContaBling';
 import { registrarFalhaInterna } from '../lib/observability/falhaInterna';
+import { logger } from '../lib/observability/logger';
 import { FilaDeRequisicoes, esperar, type Dormir } from './filaDeRequisicoes';
 import type { TokenDoBling } from './blingToken';
 import type { EnvioDeCriacaoAoBling } from '../lib/integrations/bling/classificacaoDeFalhaDeCriacao';
@@ -282,6 +284,53 @@ function falhaPorStatus(status: number): FalhaDeOperacaoRemota {
   if (status >= 400) return { _tag: 'RemotoRecusou', status };
   // Um 1xx/3xx aqui não é resposta que o contrato descreva.
   return { _tag: 'RemotoIndeterminado', causa: 'resposta_invalida' };
+}
+
+/** Nome de campo do envelope de erro (`contato`, `itens[0].produto`), nunca texto livre. */
+const ELEMENTO_DO_CAMPO = /^[\w.[\]]{1,60}$/u;
+const TIPO_DO_ERRO = /^[A-Z_]{1,60}$/u;
+const LIMITE_DE_LEITURA_DA_RECUSA_MS = 2_000;
+
+/**
+ * Deixa no log por que o Bling recusou, sem levar o texto dele.
+ *
+ * `message`, `description` e `msg` ficam de fora: o Bling coloca nome,
+ * documento e e-mail do contato nessas frases. O que sai é vocabulário
+ * fechado do envelope (`error.type`, `fields[].code`, `fields[].element`), o
+ * suficiente para saber se foi validação, vínculo ou permissão. Antes, a
+ * recusa era descartada sem log nenhum e o motivo ficava invisível.
+ */
+async function registrarRecusaDoBling(operacao: string, response: Response): Promise<void> {
+  let corpo: unknown;
+  let temporizador: ReturnType<typeof setTimeout> | undefined;
+  try {
+    // O prazo da requisição já acabou aqui: um corpo que não termina não pode
+    // segurar a resposta da rota só para enriquecer o log.
+    const texto = await Promise.race([
+      response.text(),
+      new Promise<never>((_, rejeitar) => {
+        temporizador = setTimeout(() => rejeitar(new Error('corpo da recusa sem fim')), LIMITE_DE_LEITURA_DA_RECUSA_MS);
+      }),
+    ]);
+    corpo = JSON.parse(texto);
+  } catch {
+    corpo = undefined;
+    void response.body?.cancel().catch(() => {});
+  } finally {
+    clearTimeout(temporizador);
+  }
+  const envelope = blingErrorBodySchema.safeParse(corpo);
+  const erro = envelope.success ? envelope.data.error : undefined;
+  logger.warn(`${operacao}: recusado pelo Bling`, {
+    subsystem: 'provider',
+    operacao,
+    status: response.status,
+    tipo: erro && TIPO_DO_ERRO.test(erro.type) ? erro.type : 'desconhecido',
+    campos: (erro?.fields ?? []).slice(0, 10).map((campo) => ({
+      codigo: campo.code ?? null,
+      elemento: campo.element && ELEMENTO_DO_CAMPO.test(campo.element) ? campo.element : null,
+    })),
+  });
 }
 
 /**
@@ -1007,7 +1056,12 @@ export class BlingClient implements BlingPort {
   async excluirContato(id: string): Promise<ExclusaoRemota> {
     const resposta = await this.requisicaoDeCorrecao('bling.contato.excluir', `/contatos/${encodeURIComponent(id)}`, 'DELETE');
     if (resposta._tag !== 'Resposta') return resposta;
-    return this.exclusaoConfirmada(resposta.response);
+    const { response } = resposta;
+    if (response.status !== 404 && falhaPorStatus(response.status)._tag === 'RemotoRecusou') {
+      await registrarRecusaDoBling('bling.contato.excluir', response);
+      return { _tag: 'RemotoRecusou', status: response.status };
+    }
+    return this.exclusaoConfirmada(response);
   }
 
   // ═══════════════════════════════════════════════════════════════════════
