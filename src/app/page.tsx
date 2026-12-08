@@ -759,31 +759,37 @@ export default function Home() {
         )}
 
 
-        {/* TAB 2: VENDAS & PEDIDOS — pedidos ou consignações */}
+        {/* TAB 2: VENDAS & PEDIDOS — pedidos ou consignações. Um bloco só: o
+            viewport estica cada filho direto para a altura toda. */}
         {activeTab === 'sales' && (
-          <AbasDeVisao
-            rotulo="Pedidos ou consignações"
-            abas={[{ id: 'pedidos', rotulo: 'Pedidos' }, { id: 'consignacoes', rotulo: 'Consignações' }]}
-            ativa={visaoDeVendas}
-            onMudar={setVisaoDeVendas}
-          />
-        )}
-        {activeTab === 'sales' && visaoDeVendas === 'consignacoes' && (
-          <Consignacoes organizacaoId={organizacaoConfirmada} />
-        )}
-        {activeTab === 'sales' && visaoDeVendas === 'pedidos' && (
-          <VendasEPedidos
-            pedidos={data?.pedidos ?? null}
-            carregando={isLoading}
-            erroDeLeitura={erroDaLeitura}
-            onRecarregar={() => { void loadDashboardData(); }}
-            organizacaoId={organizacaoConfirmada}
-            ultimaSincronizacao={lastSyncDate}
-            busca={searchQuery}
-            onBuscaChange={setSearchQuery}
-            onConversarNoWhatsapp={(telefone) => handleOpenChatwootForPhone(telefone)}
-            onEmitirNfe={(pedido) => handleEmitNfe(pedido.id || '', pedido.bling_id || '')}
-          />
+          <div className="flex-1 min-h-0 flex flex-col gap-3">
+            <div className="flex-none">
+              <AbasDeVisao
+                rotulo="Pedidos ou consignações"
+                abas={[{ id: 'pedidos', rotulo: 'Pedidos' }, { id: 'consignacoes', rotulo: 'Consignações' }]}
+                ativa={visaoDeVendas}
+                onMudar={setVisaoDeVendas}
+              />
+            </div>
+            {visaoDeVendas === 'consignacoes' ? (
+              <div className="flex-1 min-h-0 overflow-y-auto">
+                <Consignacoes organizacaoId={organizacaoConfirmada} />
+              </div>
+            ) : (
+            <VendasEPedidos
+              pedidos={data?.pedidos ?? null}
+              carregando={isLoading}
+              erroDeLeitura={erroDaLeitura}
+              onRecarregar={() => { void loadDashboardData(); }}
+              organizacaoId={organizacaoConfirmada}
+              ultimaSincronizacao={lastSyncDate}
+              busca={searchQuery}
+              onBuscaChange={setSearchQuery}
+              onConversarNoWhatsapp={(telefone) => handleOpenChatwootForPhone(telefone)}
+              onEmitirNfe={(pedido) => handleEmitNfe(pedido.id || '', pedido.bling_id || '')}
+            />
+            )}
+          </div>
         )}
 
 
