@@ -7,6 +7,8 @@ export function criarCanalAiFirst(config: {
   inbox: number;
   tecnico: number;
   resolver: () => Promise<ChatwootAdapter | null>;
+  /** Trava extra do canal (ex.: número dedicado do WhatsApp); `false` deixa a inbox parada nesta passada. */
+  podeAtender?: () => Promise<boolean>;
   fetchImpl?: typeof fetch;
 }): CanalDeProjecaoAiFirst {
   let atual: ChatwootAdapter | null = null;
@@ -20,6 +22,7 @@ export function criarCanalAiFirst(config: {
     async pronto(escopo) {
       atual = null;
       if (!mesmoEscopo(escopo)) return false;
+      if (config.podeAtender && !await config.podeAtender()) return false;
       const candidato = await config.resolver();
       if (!candidato || candidato.conexaoId !== escopo.p_conexao) return false;
       if (!await candidato.validarAdministradorDaProjecao(config.inbox, config.tecnico, config.fetchImpl)) return false;

@@ -91,3 +91,14 @@ describe('assunto da resposta: a solicitação atual manda; o histórico só res
     expect(r.itensCitaveis.map((i) => i.nome)).toEqual(['Kuripe Cobra']);
   });
 });
+
+describe('permissões da aba Assistente', () => {
+  it('sem permissão de catálogo, o ERP nem é lido e nenhum preço fica citável', async () => {
+    const catalogo = vi.fn(ok);
+    const r = await executarConsultas(CONHECIMENTO_PORTAL_DO_HAUX, catalogo, so('Quanto custa o kuripe?'), new Date(),
+      new Set(['consultar_linhas', 'consultar_politica_comercial'] as const));
+    expect(catalogo).not.toHaveBeenCalled();
+    expect(r.itensCitaveis).toEqual([]);
+    expect(r.resultados[0]).toMatchObject({ ferramenta: 'consultar_catalogo', ok: false });
+  });
+});

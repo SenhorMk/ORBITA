@@ -193,6 +193,8 @@ const AUDIT_EVENT_ROWS: readonly AuditEventRow[] = [
   ['sac.proposal_edited', 'sac', 'info', 'user', 1825, 'Nova versão do rascunho de resolução.', undefined, ['entrada', 'fatos']],
   ['sac.proposal_approved', 'sac', 'warning', 'user', 1825, 'Aprovação humana de versão de proposta.', undefined, ['entrada', 'fatos']],
   ['sac.proposal_rejected', 'sac', 'info', 'user', 1825, 'Rejeição humana de versão de proposta.', undefined, ['entrada', 'fatos']],
+  ['assistant.config_changed', 'sac', 'info', 'user', 730, 'Configuração do assistente de atendimento alterada no app (tom, permissões, conhecimento, canais).', undefined, ['config', 'instrucoesExtras', 'texto']],
+  ['assistant.api_key_changed', 'sac', 'warning', 'user', 730, 'Chave de API do assistente cadastrada, testada ou removida. Nunca registra a chave.', undefined, ['chave', 'apiKey', 'api_key', 'chaveCifrada', 'chave_cifrada']],
   ['org.migration_readiness_failed', 'platform', 'critical', 'system', 400, 'Checagem de readiness/migration falhou (deploy potencialmente inseguro).', 'migrationReadiness'],
 ];
 

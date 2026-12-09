@@ -79,6 +79,8 @@ const TITULO: Readonly<Record<string, string>> = {
   'integration.connection_configured': 'Configurou uma integração',
   'integration.connection_authorized': 'Autorizou uma integração',
   'catalog.assistant_product_edit': 'Editou produtos pelo assistente',
+  'assistant.config_changed': 'Alterou a configuração do assistente',
+  'assistant.api_key_changed': 'Alterou a chave de API do assistente',
   'catalog.product_saved': 'Salvou um produto',
   'catalog.product_save_rejected': 'Teve o cadastro de produto recusado pelo Bling',
   'catalog.product_reconcile_required': 'Deixou um produto para conferência',

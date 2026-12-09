@@ -41,6 +41,7 @@ import { StartupLoader } from '@/components/StartupLoader';
 import { FinanceiroTab } from '@/components/financeiro/FinanceiroTab';
 import { TelaDeEntrada } from '@/components/auth/TelaDeEntrada';
 import { OrganizationPanel } from '@/components/organizacao/OrganizationPanel';
+import { AssistentePanel } from '@/components/assistente/AssistentePanel';
 import { IntegrationsPanel } from '@/components/integracoes/IntegrationsPanel';
 import { MensageriaDesktop } from '@/components/mensageria/MensageriaDesktop';
 import { BillingPanel } from '@/components/billing/BillingPanel';
@@ -239,7 +240,7 @@ export default function Home() {
   // Navegação do Painel (Abas)
   const [visaoDeVendas, setVisaoDeVendas] = useState<'pedidos' | 'consignacoes'>('pedidos');
   const [activeTab, setActiveTab] = useState<
-    'dashboard' | 'sales' | 'inventory' | 'contacts' | 'finance' | 'sac' | 'organization' | 'integrations' | 'billing'
+    'dashboard' | 'sales' | 'inventory' | 'contacts' | 'finance' | 'sac' | 'organization' | 'integrations' | 'assistant' | 'billing'
   >('dashboard');
 
   // Estados dos Modais Interativos do Dashboard
@@ -737,6 +738,13 @@ export default function Home() {
             podeGerir={podeGerir}
           />
         </div>
+
+        {/* TAB ASSISTENTE DE ATENDIMENTO: modelo, chave, tom, permissões, conhecimento, canais */}
+        {activeTab === 'assistant' && (
+          <div className="flex flex-col flex-1 min-h-0">
+            <AssistentePanel key={activeOrganizacaoId ?? 'sem-organizacao'} fetchWithAuth={fetchWithAuth} podeGerir={podeGerir} />
+          </div>
+        )}
 
         {/* TAB PLANO & FATURAMENTO */}
         <div className={activeTab === 'billing' ? 'block' : 'hidden'}>
