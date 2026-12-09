@@ -197,7 +197,7 @@ describe('GET e POST /api/financeiro/fornecedores — dois handlers, duas decis�
 
   it('POST: cria o contato com o cliente do Bling preso à organização do vínculo', async () => {
     fronteira.sessaoDe(OWNER_ID).vinculoDe('owner');
-    createContatoMock.mockResolvedValue({ id: 1 });
+    createContatoMock.mockResolvedValue({ data: { id: 1 } });
 
     const { POST } = await import('./financeiro/fornecedores/route');
     const resposta = await POST(
