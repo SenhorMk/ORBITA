@@ -2,6 +2,11 @@ import { NextResponse } from 'next/server';
 import { bling } from '@/services/bling';
 import { resolveVerifiedOrganizationScope } from '@/lib/requestOrganizationContext';
 import { registrarFalhaInterna, MENSAGEM_PUBLICA_DE_FALHA } from '@/lib/observability/falhaInterna';
+import {
+  apenasDigitos,
+  type FornecedorCriado,
+  type FornecedorRequestBody,
+} from '@/lib/config/fornecedorContract';
 
 export const dynamic = 'force-dynamic';
 
@@ -14,20 +19,6 @@ interface BlingContato {
   readonly nome?: string;
   readonly tipo?: string | number;
   readonly tipos?: readonly (BlingContatoTipo | string | number)[];
-}
-
-interface FornecedorRequestBody {
-  readonly cnpj?: string;
-  readonly nome?: string;
-  readonly nome_fantasia?: string;
-  readonly logradouro?: string;
-  readonly numero?: string;
-  readonly bairro?: string;
-  readonly municipio?: string;
-  readonly uf?: string;
-  readonly cep?: string;
-  readonly telefone?: string;
-  readonly email?: string;
 }
 
 export async function GET(request: Request) {
@@ -76,7 +67,9 @@ export async function POST(request: Request) {
     const blingClient = bling.forVerifiedOrganization(scopeResult.scope);
 
     const body = (await request.json()) as FornecedorRequestBody;
-    const { cnpj, nome, logradouro, numero, bairro, municipio, uf, cep, telefone, email } = body;
+    const { logradouro, numero, bairro, municipio, uf, cep, telefone, email } = body;
+    const cnpj = apenasDigitos(body.cnpj);
+    const nome = body.nome?.trim() ?? '';
 
     if (!cnpj || !nome) {
       return NextResponse.json({ success: false, error: 'CNPJ e nome são obrigatórios.' }, { status: 400 });
@@ -92,12 +85,25 @@ export async function POST(request: Request) {
       bairro: bairro || undefined,
       cidade: municipio || undefined,
       uf: uf || undefined,
-      cep: cep ? cep.replace(/\D/g, '') : undefined,
+      cep: cep ? apenasDigitos(cep) : undefined,
       telefone: telefone || undefined,
       email: email || undefined,
     });
 
-    return NextResponse.json({ success: true, data: fornecedorCriado });
+    // O Bling devolve só `{ data: { id } }`. O cliente precisa do fornecedor
+    // pronto para selecionar na despesa, então devolvemos o que gravamos.
+    const id = Number((fornecedorCriado as { data?: { id?: number | string } } | null)?.data?.id);
+    if (!Number.isSafeInteger(id) || id <= 0) {
+      registrarFalhaInterna('financeiro.fornecedores.criar', new Error('Bling não devolveu o ID do contato criado.'));
+      return NextResponse.json({ success: false, error: MENSAGEM_PUBLICA_DE_FALHA }, { status: 502 });
+    }
+    const data: FornecedorCriado = {
+      id,
+      nome,
+      fantasia: body.nome_fantasia || undefined,
+      numeroDocumento: cnpj,
+    };
+    return NextResponse.json({ success: true, data });
   } catch (error: unknown) {
     // O POST tem o próprio `catch`, com a mesma política: frase pública fixa,
     // sem a mensagem do erro (CWE-209).
