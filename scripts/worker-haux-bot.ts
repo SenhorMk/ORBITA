@@ -6,6 +6,7 @@ import { ChatwootAdapter } from '../src/services/chatwoot/chatwootAdapter';
 import { criarCanalAiFirst } from '../src/services/chatwoot/canalAiFirst';
 import { atendidaAteEntre, consumirAiFirstUmaVez } from '../src/services/chatwoot/workerAiFirst';
 import { criarWorkerAiFirstPorInbox } from '../src/services/chatwoot/workerAiFirstPorInbox';
+import { guardarPorTempo, proximaPausaOciosa } from '../src/services/chatwoot/ritmoDoWorker';
 import { lerUltimaRespostaDaConversa } from '../src/services/chatwoot/espelhoChatwootSupabase';
 import { lerUltimoEnvioConfirmadoDaConversa } from '../src/services/chatwoot/envioChatwoot';
 import { lerModoDoAtendimento, lerUltimaDevolucaoDaConversa } from '../src/services/chatwoot/controleAtendimento';
@@ -111,6 +112,20 @@ function respostaLegada(banco: Banco, rota: ReturnType<typeof criarRotaHaux>, pa
   return criarModeloHauxPorAiSdk(rota.modelo, rota.provedor, parada, fonte);
 }
 
+/**
+ * Adaptador do Chatwoot da conexão do Haux. Membros, credenciais e conexão eram
+ * relidos a cada passada para cada inbox; agora uma leitura vale 60 s para todas
+ * as inboxes. A conclusão da geração continua revalidando tudo no banco.
+ */
+function criarResolverDoAdapter(banco: Banco, executor: string, origem: string) {
+  return guardarPorTempo(async () => {
+    const verificado = await verifyOrganizationScope(banco, { organizationId: ORGANIZACAO_HAUX, actorId: executor });
+    if (verificado._tag !== 'OrganizationScopeVerified') return null;
+    const adapter = await ChatwootAdapter.forScope(verificado.scope, CONEXAO_HAUX);
+    return adapter?.correspondeAOrigemDaProjecao(origem) ? adapter : null;
+  }, 60_000);
+}
+
 async function iniciar() {
   const config = lerConfiguracaoHaux(process.env);
   if (config._tag === 'Desligado') return;
@@ -130,14 +145,10 @@ async function iniciar() {
   }
   const lerAssistente = fonteDaAbaAssistente(banco);
   const podeAtender = criarPodeAtender(lerAssistente, travaDaInbox);
+  const resolverAdapter = criarResolverDoAdapter(banco, escopo.p_executor, c.CHATWOOT_AI_FIRST_ORIGEM);
   const criarCanal = (inbox: number) => criarCanalAiFirst({ escopo, inbox, tecnico: c.CHATWOOT_AI_FIRST_ADMIN_ID,
     podeAtender: podeAtender(inbox),
-    async resolver() {
-      const verificado = await verifyOrganizationScope(banco, { organizationId: ORGANIZACAO_HAUX, actorId: escopo.p_executor });
-      if (verificado._tag !== 'OrganizationScopeVerified') return null;
-      const adapter = await ChatwootAdapter.forScope(verificado.scope, CONEXAO_HAUX);
-      return adapter?.correspondeAOrigemDaProjecao(c.CHATWOOT_AI_FIRST_ORIGEM) ? adapter : null;
-    },
+    resolver: resolverAdapter,
   });
   const inboxes = c.HAUX_BOT_INBOXES?.split(',').map(Number);
   if (inboxes && !inboxes.includes(c.CHATWOOT_AI_FIRST_INBOX)) throw new Error('Inbox principal ausente.');
@@ -167,6 +178,7 @@ async function iniciar() {
   process.once('SIGINT', interromper);
   process.once('SIGTERM', interromper);
   const workerId = `haux-triagem-${randomUUID()}`;
+  let pausaOciosa: number | null = null;
   try {
     while (!parada.signal.aborted) {
       // Pausa só quando a passada não encontrou trabalho: com projeção, geração
@@ -188,7 +200,9 @@ async function iniciar() {
         await bancoDoWorker.rpc('renovar_worker_ai_first', { ...escopo, p_pronto: false });
         console.error('Bot Haux: passada interrompida; nenhum reenvio forçado.');
       }
-      await esperar(houveTrabalho ? 100 : 2000, undefined, { signal: parada.signal }).catch(() => undefined);
+      // Sem trabalho, a pausa cresce de 2 s até 10 s; com trabalho, volta ao início.
+      pausaOciosa = houveTrabalho ? null : proximaPausaOciosa(pausaOciosa);
+      await esperar(pausaOciosa ?? 100, undefined, { signal: parada.signal }).catch(() => undefined);
     }
   } finally {
     await bancoDoWorker.rpc('renovar_worker_ai_first', { ...escopo, p_pronto: false });
