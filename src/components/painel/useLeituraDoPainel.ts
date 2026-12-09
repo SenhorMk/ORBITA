@@ -35,6 +35,20 @@ interface DoEscopo<T> {
 
 const INTERVALO_DE_ATUALIZACAO_MS = 30_000;
 
+/**
+ * Releitura periódica só com a aba visível: escondida, não há quem veja e ela só
+ * gastaria banco. Voltar para a aba (depois de mexer no Bling, por exemplo) relê
+ * na hora, sem esperar o intervalo. Devolve a limpeza do efeito.
+ */
+function agendarReleituras(reler: () => void): () => void {
+  const intervalo = setInterval(() => {
+    if (document.visibilityState !== 'hidden') reler();
+  }, INTERVALO_DE_ATUALIZACAO_MS);
+  const aoVoltar = () => { if (document.visibilityState === 'visible') reler(); };
+  document.addEventListener('visibilitychange', aoVoltar);
+  return () => { clearInterval(intervalo); document.removeEventListener('visibilitychange', aoVoltar); };
+}
+
 function comUrlsEstaveis(dados: DadosDoPainel, guardadas: UrlsGuardadas, agora = Date.now()): DadosDoPainel {
   return {
     ...dados,
@@ -127,16 +141,7 @@ export function useLeituraDoPainel(escopo: string | null) {
     void (async () => {
       await lerNoEscopo(escopo);
     })();
-    // Com a aba escondida não há quem veja a releitura: ela só gastaria banco.
-    // Ao voltar, `aoVoltar` relê na hora.
-    const intervalo = setInterval(() => {
-      if (document.visibilityState === 'hidden') return;
-      void lerNoEscopo(escopo);
-    }, INTERVALO_DE_ATUALIZACAO_MS);
-    // Voltar para a aba (depois de mexer no Bling, por exemplo) relê na hora, sem esperar o intervalo.
-    const aoVoltar = () => { if (document.visibilityState === 'visible') void lerNoEscopo(escopo); };
-    document.addEventListener('visibilitychange', aoVoltar);
-    return () => { clearInterval(intervalo); document.removeEventListener('visibilitychange', aoVoltar); };
+    return agendarReleituras(() => { void lerNoEscopo(escopo); });
   }, [escopo, lerNoEscopo]);
 
   const valeAgora = escopo !== null && leitura !== null && leitura.escopo === escopo;
