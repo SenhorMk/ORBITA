@@ -8,6 +8,7 @@ import {
   resultadoNaoConfirmado,
 } from '@/lib/config/despesaContract';
 import { descreverErro } from '@/lib/erroLegivel';
+import { montarFornecedorRequest, type FornecedorCriado } from '@/lib/config/fornecedorContract';
 
 import { NovaDespesaModal, type Fornecedor } from './NovaDespesaModal';
 import {
@@ -87,19 +88,7 @@ function useFornecedorCadastro(
 
     setSalvandoFornecedor(true);
     try {
-      const payload = {
-        nome: dadosCNPJ ? (dadosCNPJ.nome_fantasia || dadosCNPJ.razao_social) : searchFornecedor.trim(),
-        fantasia: dadosCNPJ?.nome_fantasia || undefined,
-        cpf_cnpj: cnpj.replace(/\D/g, '') || undefined,
-        telefone: dadosCNPJ?.ddd_telefone_1 || undefined,
-        email: dadosCNPJ?.email || undefined,
-        endereco: dadosCNPJ?.logradouro || undefined,
-        numero: dadosCNPJ?.numero || undefined,
-        bairro: dadosCNPJ?.bairro || undefined,
-        cidade: dadosCNPJ?.municipio || undefined,
-        uf: dadosCNPJ?.uf || undefined,
-        cep: dadosCNPJ?.cep || undefined,
-      };
+      const payload = montarFornecedorRequest(cnpj, dadosCNPJ, searchFornecedor);
 
       const res = await fetchWithAuth('/api/financeiro/fornecedores', {
         method: 'POST',
@@ -110,11 +99,12 @@ function useFornecedorCadastro(
       const json = await res.json();
 
       if (res.ok && json.data) {
+        const criado = json.data as FornecedorCriado;
         const novoFornecedor: Fornecedor = {
-          id: json.data.bling_id || json.data.id,
-          nome: json.data.nome,
-          fantasia: json.data.fantasia,
-          numeroDocumento: json.data.cpf_cnpj,
+          id: criado.id,
+          nome: criado.nome,
+          fantasia: criado.fantasia,
+          numeroDocumento: criado.numeroDocumento,
         };
         onCadastrado(novoFornecedor);
         resetCNPJState();
