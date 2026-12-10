@@ -20,7 +20,8 @@ import { lerConfiguracaoDesejada } from './storage-bucket-produto-imagens.mjs';
  * - antes de sobrescrever, baixa o original para `--backup <pasta>` (obrigatório
  *   com `--confirmar`);
  * - só sobrescreve se o resultado ficar pelo menos 10% menor;
- * - nunca amplia, nunca troca o formato.
+ * - nunca amplia, nunca troca o formato;
+ * - PNG vira PNG com paleta quantizada (com perda leve, transparência mantida).
  *
  * ```powershell
  * $env:SUPABASE_SERVICE_ROLE_KEY = '<chave>'   # só no ambiente, nunca em argumento
@@ -38,7 +39,10 @@ export async function recomprimir(bytes, tipo) {
     .rotate()
     .resize({ width: LADO_MAXIMO_PX, height: LADO_MAXIMO_PX, fit: 'inside', withoutEnlargement: true });
   if (tipo === 'image/jpeg') pipeline = pipeline.jpeg({ quality: 85, mozjpeg: true });
-  else if (tipo === 'image/png') pipeline = pipeline.png({ compressionLevel: 9, adaptiveFiltering: true });
+  // PNG sem perda quase não encolhe (as fotos são recortes com transparência
+  // perto de 1.254 px). Paleta quantizada mantém formato, caminho e
+  // transparência e reduz cerca de 70%; o original fica no backup.
+  else if (tipo === 'image/png') pipeline = pipeline.png({ palette: true, quality: 90, compressionLevel: 9 });
   else if (tipo === 'image/webp') pipeline = pipeline.webp({ quality: 85 });
   else return null;
   const saida = await pipeline.toBuffer();
