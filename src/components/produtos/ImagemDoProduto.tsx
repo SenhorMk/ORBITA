@@ -15,6 +15,7 @@ import {
 import { fetchWithAuth } from '@/lib/fetchWithAuth';
 import { supabase } from '@/lib/supabaseClient';
 
+import { comprimirFoto } from './comprimirFoto';
 import { enviarFoto, removerFoto, sincronizarFoto, type OperacoesDeFoto } from './fotoDoProduto';
 import { HelpInfo } from '@/components/help/HelpInfo';
 
@@ -203,7 +204,8 @@ export function ImagemDoProduto({
     // Limpa a escolha para que o mesmo arquivo possa ser escolhido de novo.
     evento.target.value = '';
     if (!arquivo) return;
-    void alterar({ _tag: 'Enviando' }, 'enviar', () => enviarFoto(arquivo, { produtoId, anterior: caminho }, operacoes));
+    void alterar({ _tag: 'Enviando' }, 'enviar', async () =>
+      enviarFoto(await comprimirFoto(arquivo), { produtoId, anterior: caminho }, operacoes));
   };
 
   const aoRemover = () => {
