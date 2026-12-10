@@ -545,6 +545,11 @@
       "order": 109,
       "path": "../database/106_configuracao_do_assistente.sql",
       "sha256": "5bd9afb7ec05d7c1546d335784095cb096b6ec2dafefdfe3357d6ed4062306e7"
+    },
+    {
+      "order": 110,
+      "path": "../database/107_edicao_da_consignacao.sql",
+      "sha256": "e1df62a24eda20d71fd947c25729a059c21baf9286649f9fcfc4a55c933fd5c8"
     }
   ],
   "references": [

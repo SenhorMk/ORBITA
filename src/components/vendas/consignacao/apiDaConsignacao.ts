@@ -1,6 +1,7 @@
 'use client';
 
 import { useCallback, useEffect, useState } from 'react';
+import { z } from 'zod';
 
 import { fetchWithAuth } from '@/lib/fetchWithAuth';
 import type { Remessa, ResumoDaRemessa } from '@/lib/consignacao/resumoDaRemessa';
@@ -12,6 +13,7 @@ export interface ResumoDoBlingNaTela {
   readonly indeterminados: number;
   readonly falhas: number;
   readonly semDeposito: boolean;
+  readonly motivos?: readonly string[];
 }
 
 export type RespostaDaConsignacao =
@@ -31,11 +33,12 @@ export function diaCurto(data: string | null): string {
 export function avisoDoBling(bling: ResumoDoBlingNaTela | undefined): string | null {
   if (!bling) return null;
   if (bling.semDeposito) {
-    return 'O estoque não foi lançado no Bling: a conta tem mais de um depósito (ou o Bling não respondeu). Use "Reenviar ao Bling" depois de conferir.';
+    return 'Há lançamentos sem depósito confirmado: confira o depósito original, a existência de mais de um depósito e a conexão com o Bling antes de reenviar.';
   }
   const partes: string[] = [];
   if (bling.indeterminados > 0) partes.push(`${bling.indeterminados} lançamento(s) sem confirmação — confira no Bling antes de reenviar`);
   if (bling.falhas > 0) partes.push(`${bling.falhas} recusado(s) pelo Bling — dá para reenviar`);
+  if (bling.motivos?.length) partes.push(...bling.motivos);
   return partes.length ? `Bling: ${partes.join('; ')}.` : null;
 }
 
@@ -46,21 +49,31 @@ export async function enviarConsignacao(caminho: string, corpo: unknown): Promis
       headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify(corpo),
     });
-    const json = await resposta.json().catch(() => null) as { success?: boolean; error?: string; data?: Record<string, unknown> } | null;
-    if (!resposta.ok || !json?.success) {
-      return { ok: false, erro: json?.error ?? 'Não foi possível concluir. Recarregue e confira antes de tentar de novo.' };
+    const json = respostaDoEnvio.safeParse(await resposta.json().catch(() => null));
+    if (!json.success) return { ok: false, erro: 'A resposta não pôde ser confirmada. Atualize a lista antes de tentar de novo.' };
+    if (!resposta.ok || !json.data.success) {
+      return { ok: false, erro: json.data.error ?? 'Não foi possível concluir. Recarregue e confira antes de tentar de novo.' };
     }
-    const dados = json.data ?? {};
+    const dados = json.data.data ?? {};
     return {
       ok: true,
       id: typeof dados.id === 'string' ? dados.id : undefined,
       numero: typeof dados.numero === 'number' ? dados.numero : undefined,
-      bling: dados.bling as ResumoDoBlingNaTela | undefined,
+      bling: dados.bling,
     };
   } catch {
     return { ok: false, erro: 'A resposta não chegou. Recarregue a lista e confira antes de tentar de novo.' };
   }
 }
+
+const respostaDoEnvio = z.object({
+  success: z.boolean(), error: z.string().optional(),
+  data: z.object({
+    id: z.string().optional(), numero: z.number().int().positive().optional(),
+    bling: z.object({ lancados: z.number().int().nonnegative(), indeterminados: z.number().int().nonnegative(),
+      falhas: z.number().int().nonnegative(), semDeposito: z.boolean(), motivos: z.array(z.string().max(250)).max(100).optional() }).optional(),
+  }).optional(),
+});
 
 type Leitura = { readonly ok: true; readonly remessas: RemessaComResumo[] } | { readonly ok: false; readonly erro: string };
 

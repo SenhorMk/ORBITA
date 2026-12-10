@@ -12,7 +12,13 @@ const ITEM_B = '33333333-3333-4333-8333-333333333333';
 const EVENTO = '44444444-4444-4444-8444-444444444444';
 
 function portas(sobrescrever: Partial<PortasDaConsignacao> = {}) {
-  const rpc = vi.fn<PortasDaConsignacao['rpc']>(async (_s, operacao) => {
+  const rpc = vi.fn<PortasDaConsignacao['rpc']>(async (_s, operacao, _id, dados) => {
+    if (operacao === 'reivindicar_bling') {
+      const item = dados as { itemId: string; eventoId: string | null; depositoId: number | null };
+      if (!item.depositoId) return { _tag: 'ok', valor: { semDeposito: true } };
+      return { _tag: 'ok', valor: { tentativa: EVENTO, blingId: item.itemId === ITEM_A ? '901' : '902',
+        quantidade: item.eventoId || item.itemId === ITEM_B ? 2 : 6, operacao: item.eventoId ? 'E' : 'S', depositoId: item.depositoId } };
+    }
     if (operacao === 'criar') {
       return { _tag: 'ok', valor: { id: REMESSA, numero: 7, itens: [
         { itemId: ITEM_A, blingId: '901', quantidade: 6 },
@@ -47,7 +53,7 @@ describe('criarRemessa', () => {
 
     expect(desfecho).toEqual({ _tag: 'ok', id: REMESSA, numero: 7, bling: { lancados: 2, indeterminados: 0, falhas: 0, semDeposito: false } });
     expect(lancar).toHaveBeenCalledWith('901', 5, 'S', 6, 'ORBITA: remessa em consignação nº 7');
-    expect(rpc).toHaveBeenCalledWith(scope, 'registrar_bling', REMESSA, { itemId: ITEM_A, eventoId: null, estado: 'lancado' });
+    expect(rpc).toHaveBeenCalledWith(scope, 'registrar_bling', REMESSA, expect.objectContaining({ itemId: ITEM_A, eventoId: null, estado: 'lancado', tentativa: EVENTO }));
   });
 
   it('resposta perdida do Bling vira indeterminado, recusa vira falhou — nada é repetido sozinho', async () => {
@@ -59,8 +65,8 @@ describe('criarRemessa', () => {
 
     expect(desfecho).toMatchObject({ bling: { lancados: 0, indeterminados: 1, falhas: 1 } });
     expect(lancar).toHaveBeenCalledTimes(2);
-    expect(rpc).toHaveBeenCalledWith(scope, 'registrar_bling', REMESSA, { itemId: ITEM_A, eventoId: null, estado: 'indeterminado' });
-    expect(rpc).toHaveBeenCalledWith(scope, 'registrar_bling', REMESSA, { itemId: ITEM_B, eventoId: null, estado: 'falhou' });
+    expect(rpc).toHaveBeenCalledWith(scope, 'registrar_bling', REMESSA, expect.objectContaining({ itemId: ITEM_A, eventoId: null, estado: 'indeterminado' }));
+    expect(rpc).toHaveBeenCalledWith(scope, 'registrar_bling', REMESSA, expect.objectContaining({ itemId: ITEM_B, eventoId: null, estado: 'falhou' }));
   });
 
   it('com mais de um depósito no Bling não escolhe sozinho: tudo fica pendente', async () => {
@@ -94,8 +100,8 @@ describe('operarRemessa', () => {
     const { portas: p, rpc, lancar } = portas();
     await operarRemessa(p, scope, REMESSA, { operacao: 'devolucao', itens: [{ itemId: ITEM_A, quantidade: 2 }] });
 
-    expect(lancar).toHaveBeenCalledWith('901', 5, 'E', 2, 'ORBITA: devolução da consignação nº 7');
-    expect(rpc).toHaveBeenCalledWith(scope, 'registrar_bling', REMESSA, { itemId: ITEM_A, eventoId: EVENTO, estado: 'lancado' });
+    expect(lancar).toHaveBeenCalledWith('901', 5, 'E', 2, 'ORBITA: ajuste da consignação nº 7');
+    expect(rpc).toHaveBeenCalledWith(scope, 'registrar_bling', REMESSA, expect.objectContaining({ itemId: ITEM_A, eventoId: EVENTO, estado: 'lancado' }));
   });
 
   it('conferência de lançamento indeterminado: "não entrou" volta a ser reenviável', async () => {

@@ -11,6 +11,7 @@ import type { VerifiedOrganizationScope } from '@/lib/verifiedOrganizationScope'
 const linha = z.object({
   id: z.string(),
   numero: z.number(),
+  revisao: z.number().int().nonnegative(),
   situacao: z.enum(['aberta', 'encerrada']),
   observacao: z.string().nullable(),
   prazo_acerto: z.string().nullable(),
@@ -24,25 +25,28 @@ const linha = z.object({
     quantidade_vendida: z.number(),
     preco_unitario: z.coerce.number(),
     bling_saida: z.enum(['pendente', 'lancado', 'indeterminado', 'falhou']),
+    bling_falha: z.string().nullable(),
+    bling_deposito_id: z.coerce.number().int().positive().safe().nullable(),
     produto: z.object({ nome: z.string(), codigo: z.string().nullable() }).nullable(),
   })),
   eventos: z.array(z.object({
     id: z.string(),
-    tipo: z.enum(['pagamento', 'conferencia', 'devolucao', 'encerramento']),
+    tipo: z.enum(['pagamento', 'conferencia', 'devolucao', 'encerramento', 'edicao']),
     data: z.string(),
     valor: z.coerce.number().nullable(),
     forma_pagamento: z.string().nullable(),
     observacao: z.string().nullable(),
     itens: z.array(z.object({
       itemId: z.string(), quantidade: z.number().optional(), naLoja: z.number().optional(), bling: z.string().optional(),
+      falha: z.string().nullable().optional(), operacao: z.string().optional(),
     }).passthrough()),
     criado_em: z.string(),
   })),
 });
 
-const SELECAO = `id, numero, situacao, observacao, prazo_acerto, criado_em,
+const SELECAO = `id, numero, revisao, situacao, observacao, prazo_acerto, criado_em,
   cliente:clientes(id, nome),
-  itens:consignacao_itens(id, produto_id, quantidade_enviada, quantidade_devolvida, quantidade_vendida, preco_unitario, bling_saida,
+  itens:consignacao_itens(id, produto_id, quantidade_enviada, quantidade_devolvida, quantidade_vendida, preco_unitario, bling_saida, bling_falha, bling_deposito_id,
     produto:produtos(nome, codigo)),
   eventos:consignacao_eventos(id, tipo, data, valor, forma_pagamento, observacao, itens, criado_em)`;
 
@@ -50,6 +54,7 @@ function paraRemessa(bruta: z.infer<typeof linha>): Remessa {
   return {
     id: bruta.id,
     numero: bruta.numero,
+    revisao: bruta.revisao,
     situacao: bruta.situacao,
     cliente: bruta.cliente ?? { id: '', nome: 'Contato removido' },
     observacao: bruta.observacao,
@@ -66,6 +71,8 @@ function paraRemessa(bruta: z.infer<typeof linha>): Remessa {
         vendida: i.quantidade_vendida,
         precoUnitario: i.preco_unitario,
         blingSaida: i.bling_saida,
+        blingFalha: i.bling_falha,
+        blingDepositoId: i.bling_deposito_id,
       }))
       .sort((a, b) => a.nome.localeCompare(b.nome, 'pt-BR')),
     eventos: bruta.eventos
