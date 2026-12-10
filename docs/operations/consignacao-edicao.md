@@ -16,7 +16,7 @@ Recusas novas registram categorias seguras (autorização, conexão, validação
 
 - Base de implementação: main `7fe4acc`.
 - Migração ordenada: `database/107_edicao_da_consignacao.sql`, após 106.
-- Aplicação e banco devem ser liberados juntos. Não há alteração remota autorizada nesta implementação.
+- Aplicação e banco devem ser liberados juntos. O usuário solicitou migração e merge após a validação local; executar no alvo apresentado e aprovado, sem expandir o escopo.
 - O servidor novo adiciona `protocolo: '2'` nas RPCs. Após 107, requisições de servidores antigos são recusadas antes de criar novos efeitos locais.
 - A migração converte pendências/recusas antigas em indeterminadas: o serviço anterior podia ter enviado um HTTP e perdido o registro do resultado. Confirmados permanecem confirmados.
 
@@ -62,13 +62,13 @@ Suspender as rotas de consignação e preservar as tabelas, revisões, tokens, d
 - Testes focados adicionais aprovados para recusa 403 com mensagem segura e resposta aceita cujo registro se perdeu; a tela mantém esta última como indeterminada.
 - Build aprovado com as três variáveis Supabase sintéticas de `.github/workflows/quality.yml`.
 - O Docker local não iniciou porque o WSL estava indisponível. Nenhuma configuração de serviço do Windows foi alterada. Os testes usaram PostgreSQL portátil/local, sem banco remoto.
-- O fingerprint do catálogo precisa ser conferido no laboratório Supabase canônico: a reconstrução anterior à migração no ambiente nativo já difere da referência existente, embora as contagens coincidam. Não substituir a referência com um fingerprint não demonstrado compatível.
+- Fingerprint final capturado no laboratório Supabase/Linux canônico do PR #208 (run `48671702120`, job `149599158505`), após todos os pgTAP finais: `8a5c51767f6e2de86361001ad9ba234572a80d574ca585d41ca6c28e79eedb73`. O contrato foi atualizado a partir dessa evidência e deve passar em nova execução completa do CI.
 
-Não houve commit, publicação, reenvio real ao Bling ou execução de SQL remoto.
+Na validação local inicial não houve commit, publicação, reenvio real ao Bling ou execução de SQL remoto. O PR #208 foi publicado posteriormente a pedido do usuário. Nenhum reenvio real ao Bling faz parte desta liberação.
 
 ### Revisão Standards
 
-Os dois achados iniciais (depósito não preservado e resposta do envio sem parser) foram corrigidos e revistos. Nenhum outro defeito concreto encontrado. O contrato de catálogo permanece pendente de conferência no ambiente canônico.
+Os dois achados iniciais (depósito não preservado e resposta do envio sem parser) foram corrigidos e revistos. Nenhum outro defeito concreto encontrado. O contrato de catálogo foi capturado no CI canônico, conforme a evidência acima.
 
 ### Revisão Spec
 
