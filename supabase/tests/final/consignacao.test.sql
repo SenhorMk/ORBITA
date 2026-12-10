@@ -26,7 +26,7 @@ insert into public.produtos(id,user_id,organizacao_id,bling_id,nome,preco,estoqu
 create function pg_temp.op(operacao text, consignacao uuid default null, dados jsonb default '{}'::jsonb,
  org uuid default 'b1050000-0000-4000-8000-000000000001')
 returns jsonb language sql as $$
-  select public.consignacao_operar(org,'a1050000-0000-4000-8000-000000000001',operacao,consignacao,dados)
+  select public.consignacao_operar(org,'a1050000-0000-4000-8000-000000000001',operacao,consignacao,dados||'{"protocolo":"2","depositoId":5}')
 $$;
 create function pg_temp.remessa() returns jsonb language sql as $$
   select jsonb_build_object('clienteId','d1050000-0000-4000-8000-000000000001','itens',jsonb_build_array(
@@ -92,14 +92,18 @@ select is((select estoque from public.produtos where id='c1050000-0000-4000-8000
 select throws_ok($$select pg_temp.op('devolucao',(select remessa from ids),jsonb_build_object('itens',jsonb_build_array(
   jsonb_build_object('itemId',(select rape from ids),'quantidade',1))))$$,'22023',null,'devolução maior que o que está na loja');
 select lives_ok($$select pg_temp.op('registrar_bling',(select remessa from ids),
-  jsonb_build_object('itemId',(select rape from ids),'estado','lancado'))$$,'saída no Bling registrada');
+  jsonb_build_object('itemId',(select rape from ids),'estado','lancado', 'tentativa',
+    pg_temp.op('reivindicar_bling',(select remessa from ids),jsonb_build_object('itemId',(select rape from ids)))->>'tentativa'))$$,'saída no Bling registrada');
 
 -- Lançamento indeterminado: só sai desse estado pela conferência da pessoa.
 select lives_ok($$select pg_temp.op('registrar_bling',(select remessa from ids),
-  jsonb_build_object('itemId',(select kuripe from ids),'estado','indeterminado'))$$,'resposta perdida fica indeterminada');
+  jsonb_build_object('itemId',(select kuripe from ids),'estado','indeterminado', 'tentativa',
+    pg_temp.op('reivindicar_bling',(select remessa from ids),jsonb_build_object('itemId',(select kuripe from ids)))->>'tentativa'))$$,'resposta perdida fica indeterminada');
 select throws_ok($$select pg_temp.op('registrar_bling',(select remessa from ids),
-  jsonb_build_object('itemId',(select kuripe from ids),'estado','lancado'))$$,'22023',null,
+  jsonb_build_object('itemId',(select kuripe from ids),'estado','lancado'))$$,'P0001',null,
   'indeterminado não é sobrescrito por um reenvio');
+-- Simula o fim do orçamento do HTTP antes de a pessoa reconciliar.
+update public.consignacao_itens set bling_tentativa_em=now()-interval '3 minutes' where id=(select kuripe from ids);
 select lives_ok($$select pg_temp.op('registrar_bling',(select remessa from ids),
   jsonb_build_object('itemId',(select kuripe from ids),'estado','lancado','conferido',true))$$,'conferido no Bling: entrou');
 

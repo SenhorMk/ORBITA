@@ -4,7 +4,8 @@ import { useState } from 'react';
 import { AlertCircle, AlertTriangle, CheckCircle2, Loader2 } from 'lucide-react';
 
 import { Modal } from '@/components/ui/modal';
-import { naLoja } from '@/lib/consignacao/resumoDaRemessa';
+import { naLoja, podeEditarRemessa } from '@/lib/consignacao/resumoDaRemessa';
+import { NovaRemessaModal } from './NovaRemessaModal';
 
 import { avisoDoBling, brl, diaCurto, enviarConsignacao, type RemessaComResumo } from './apiDaConsignacao';
 
@@ -21,6 +22,7 @@ const ROTULO_DO_EVENTO: Record<string, string> = {
   conferencia: 'Conferência',
   devolucao: 'Devolução',
   encerramento: 'Encerrada',
+  edicao: 'Edição da consignação',
 };
 
 const ROTULO_DO_BLING: Record<string, string> = {
@@ -69,7 +71,7 @@ function ItensEHistorico({ remessa, onConferirBling }: {
             <tr><th className="text-left py-1">Produto</th><th>Env.</th><th>Dev.</th><th>Vend.</th><th>Loja</th><th className="text-right">Atacado</th></tr>
           </thead>
           <tbody>
-            {remessa.itens.map(item => (
+            {remessa.itens.filter(i => i.enviada > 0).map(item => (
               <tr key={item.id} className="border-t border-white/5 text-center text-slate-300">
                 <td className="text-left py-2 text-slate-200">{item.nome}
                   {item.blingSaida === 'indeterminado' && (
@@ -78,6 +80,7 @@ function ItensEHistorico({ remessa, onConferirBling }: {
                   {item.blingSaida !== 'lancado' && item.blingSaida !== 'indeterminado' && (
                     <span className="block text-[11px] text-amber-300">{ROTULO_DO_BLING[item.blingSaida]}</span>
                   )}
+                  {item.blingFalha && <span className="block text-[11px] text-amber-300">{item.blingFalha}</span>}
                 </td>
                 <td>{item.enviada}</td><td>{item.devolvida}</td><td>{item.vendida}</td>
                 <td className="font-bold text-white">{naLoja(item)}</td>
@@ -99,8 +102,11 @@ function ItensEHistorico({ remessa, onConferirBling }: {
                 </span>
                 {evento.valor !== null && <span className="font-mono text-emerald-300">{brl(evento.valor)}</span>}
                 {evento.itens.filter(i => i.bling === 'indeterminado').map(i => (
-                  <ConferirNoBling key={i.itemId} rotulo={`Entrada de ${nomeDoItem(i.itemId)} no Bling sem confirmação`}
+                  <ConferirNoBling key={i.itemId} rotulo={`Movimentação de ${nomeDoItem(i.itemId)} no Bling sem confirmação`}
                     onConferir={entrou => onConferirBling(i.itemId, evento.id, entrou)} />
+                ))}
+                {evento.itens.filter(i => i.falha).map(i => (
+                  <span key={`falha-${i.itemId}`} className="w-full text-xs text-amber-300">{nomeDoItem(i.itemId)}: {i.falha}</span>
                 ))}
               </li>
             ))}
@@ -162,10 +168,10 @@ function FormularioDaAcao(props: FormularioDaAcaoProps) {
           </p>
           {acao === 'conferencia' && (
             <button type="button" className="text-xs text-blue-300 hover:text-blue-200"
-              onClick={() => setQuantidades(Object.fromEntries(remessa.itens.map(i => [i.id, 0])))}>Vendeu tudo (nada na loja)</button>
+              onClick={() => setQuantidades(Object.fromEntries(remessa.itens.filter(i => i.enviada > 0).map(i => [i.id, 0])))}>Vendeu tudo (nada na loja)</button>
           )}
           <ul className="divide-y divide-white/5">
-            {remessa.itens.map(item => {
+            {remessa.itens.filter(i => i.enviada > 0).map(item => {
               const max = acao === 'conferencia' ? item.enviada - item.devolvida : naLoja(item);
               return (
                 <li key={item.id} className="flex items-center justify-between gap-3 py-2 text-sm">
@@ -206,6 +212,7 @@ export function DrawerDaRemessa({ remessa, onFechar, onAlterada }: DrawerDaRemes
   const [quantidades, setQuantidades] = useState<Record<string, number>>({});
   const [enviando, setEnviando] = useState(false);
   const [mensagem, setMensagem] = useState<{ tipo: 'erro' | 'aviso' | 'ok'; texto: string } | null>(null);
+  const [edicao, setEdicao] = useState<RemessaComResumo | null>(null);
 
   if (!remessa) return null;
   const { resumo } = remessa;
@@ -217,7 +224,7 @@ export function DrawerDaRemessa({ remessa, onFechar, onAlterada }: DrawerDaRemes
     setData(hoje());
     setValor(proxima === 'pagamento' && resumo.aReceber > 0 ? resumo.aReceber.toFixed(2) : '');
     // Conferência começa com o que o sistema acha que está na loja; devolução, com zero.
-    setQuantidades(Object.fromEntries(remessa.itens.map(i => [i.id, proxima === 'conferencia' ? naLoja(i) : 0])));
+    setQuantidades(Object.fromEntries(remessa.itens.filter(i => i.enviada > 0).map(i => [i.id, proxima === 'conferencia' ? naLoja(i) : 0])));
   };
 
   const enviar = async (corpo: Record<string, unknown>, sucesso: string) => {
@@ -242,7 +249,7 @@ export function DrawerDaRemessa({ remessa, onFechar, onAlterada }: DrawerDaRemes
     }
     if (acao === 'conferencia') {
       // A conferência é da loja inteira: cada item com o que foi contado lá.
-      const itens = remessa.itens.map(i => ({ itemId: i.id, quantidade: quantidades[i.id] ?? naLoja(i) }));
+      const itens = remessa.itens.filter(i => i.enviada > 0).map(i => ({ itemId: i.id, quantidade: quantidades[i.id] ?? naLoja(i) }));
       void enviar({ operacao: 'conferencia', data, itens }, 'Conferência registrada. O vendido foi recalculado.');
       return;
     }
@@ -279,6 +286,13 @@ export function DrawerDaRemessa({ remessa, onFechar, onAlterada }: DrawerDaRemes
               className="orbita-chip cursor-pointer">Reenviar pendentes e recusados</button>
           </div>
         )}
+        {remessa.itens.filter(i => i.enviada > 0 && i.blingSaida === 'lancado' && !i.blingDepositoId).map(i => (
+          <div key={i.id} className="text-xs text-amber-300 space-y-1">
+            <p>{i.nome}: o envio antigo não registrou o depósito. Confira no Bling se a saída foi feita no depósito atualmente ativo antes de confirmar.</p>
+            <button type="button" disabled={enviando} className="orbita-chip cursor-pointer"
+              onClick={() => { void enviar({ operacao: 'confirmar_deposito', itemId: i.id }, 'Depósito original confirmado.'); }}>Conferi o depósito original de {i.nome}</button>
+          </div>
+        ))}
 
         <div className="grid grid-cols-2 gap-2">
           <Indicador rotulo="A receber (vendido)" valor={brl(resumo.aReceber)} destaque={resumo.aReceber > 0} />
@@ -300,6 +314,8 @@ export function DrawerDaRemessa({ remessa, onFechar, onAlterada }: DrawerDaRemes
 
         {aberta && acao === null && (
           <div className="flex flex-wrap gap-2">
+            <button type="button" disabled={enviando || !podeEditarRemessa(remessa)}
+              onClick={() => setEdicao(remessa)} className="orbita-chip cursor-pointer">Editar consignação</button>
             {(Object.keys(ROTULO_DA_ACAO) as Acao[]).map(id => (
               <button key={id} type="button" onClick={() => abrir(id)} className="orbita-chip cursor-pointer">{ROTULO_DA_ACAO[id]}</button>
             ))}
@@ -308,6 +324,9 @@ export function DrawerDaRemessa({ remessa, onFechar, onAlterada }: DrawerDaRemes
                 className="orbita-chip cursor-pointer">Encerrar remessa</button>
             )}
           </div>
+        )}
+        {aberta && !podeEditarRemessa(remessa) && (
+          <p className="text-xs text-slate-400">Edição bloqueada: esta consignação já recebeu pagamento.</p>
         )}
 
         {acao !== null && (
@@ -326,6 +345,13 @@ export function DrawerDaRemessa({ remessa, onFechar, onAlterada }: DrawerDaRemes
               entrou ? 'Marcado como lançado no Bling.' : 'Marcado como não lançado: use "Reenviar" para lançar.');
           }}
         />
+        {edicao && (
+          <NovaRemessaModal aberto remessa={edicao} onAbertoChange={aberto => { if (!aberto) setEdicao(null); }}
+            onCriada={aviso => {
+              setMensagem(aviso ? { tipo: 'aviso', texto: aviso } : { tipo: 'ok', texto: 'Consignação atualizada.' });
+              void onAlterada();
+            }} />
+        )}
       </div>
     </Modal>
   );

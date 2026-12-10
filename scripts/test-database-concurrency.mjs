@@ -34,6 +34,7 @@ import { runVinculoClienteRaceRehearsal } from './database-concurrency-vinculo-c
 import { runTriagemRaceRehearsal } from './database-concurrency-triagem.mjs';
 import { runAutorrespostaRaceRehearsal } from './database-concurrency-autorresposta.mjs';
 import { testarBaixaDemo } from './database-concurrency-baixa-demo.mjs';
+import { testarEdicaoDaConsignacao } from './database-concurrency-consignacao.mjs';
 import { runPropostasSacRaceRehearsal } from './database-concurrency-propostas-sac.mjs';
 import { failureMessage } from './script-result.mjs';
 
@@ -145,6 +146,7 @@ try {
       outcomePropostasSac = applied;
     } else {
       await testarBaixaDemo();
+      await testarEdicaoDaConsignacao();
       outcomeVenda = await runManualOrderRaceRehearsal();
       outcomeTentativa = await runTentativaClaimRaceRehearsal();
       outcomePendencia = await runPendenciaIdenticaRaceRehearsal();

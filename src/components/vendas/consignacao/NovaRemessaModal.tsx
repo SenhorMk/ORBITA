@@ -7,6 +7,7 @@ import { Modal, RodapeDeModal } from '@/components/ui/modal';
 import { ClienteEditModal } from '@/components/ClienteEditModal';
 import { loadManualOrderFormData, type ClienteOption, type ProdutoOption } from '@/components/ManualOrderModal';
 import type { Cliente } from '@/types';
+import type { Remessa } from '@/lib/consignacao/resumoDaRemessa';
 
 import { CampoDeBusca } from '../CampoDeBusca';
 import { buscarClientes, buscarProdutosDoPedido, disponivelDoProduto } from '../buscaDoPedido';
@@ -108,7 +109,7 @@ function TabelaDaRemessaNova({ itens, precoDe, alterar, remover }: TabelaDaRemes
                     type="number" min={1} max={item.disponivel}
                     aria-label={`Quantidade de ${item.nome}`}
                     value={item.quantidade}
-                    onChange={e => alterar(item.produtoId, { quantidade: Math.min(item.disponivel, Math.max(1, Math.floor(Number(e.target.value) || 1))) })}
+                    onChange={e => alterar(item.produtoId, { quantidade: Math.min(item.disponivel, Math.max(0, Math.floor(Number(e.target.value) || 0))) })}
                     className="w-16 px-2 py-1 rounded-xl glass-input text-center text-white outline-none"
                   />
                 </td>
@@ -214,6 +215,7 @@ interface NovaRemessaModalProps {
   readonly aberto: boolean;
   readonly onAbertoChange: (aberto: boolean) => void;
   readonly onCriada: (aviso: string | null) => void;
+  readonly remessa?: Remessa;
 }
 
 /**
@@ -221,19 +223,23 @@ interface NovaRemessaModalProps {
  * pelo preço de atacado. O estoque sai na hora (ORBITA e Bling); o financeiro
  * só recebe quando a loja pagar.
  */
-export function NovaRemessaModal({ aberto, onAbertoChange, onCriada }: NovaRemessaModalProps) {
-  const [clientes, setClientes] = useState<ClienteOption[]>([]);
+export function NovaRemessaModal({ aberto, onAbertoChange, onCriada, remessa }: NovaRemessaModalProps) {
+  const [clientes, setClientes] = useState<ClienteOption[]>(remessa ? [{ ...remessa.cliente, bling_id: '' }] : []);
   const [produtos, setProdutos] = useState<ProdutoOption[]>([]);
-  const [clienteId, setClienteId] = useState('');
+  const [clienteId, setClienteId] = useState(remessa?.cliente.id ?? '');
   const [textoCliente, setTextoCliente] = useState('');
   const [textoProduto, setTextoProduto] = useState('');
-  const [itens, setItens] = useState<ItemDaRemessaNova[]>([]);
+  const [itens, setItens] = useState<ItemDaRemessaNova[]>(() => remessa?.itens.filter(i => i.enviada > 0).map(i => ({
+    produtoId: i.produtoId, nome: i.nome, precoCadastro: i.precoUnitario, disponivel: i.enviada,
+    quantidade: i.enviada, precoManual: i.precoUnitario,
+  })) ?? []);
   const [descontoPct, setDescontoPct] = useState<number>(() => {
+    if (remessa) return 0;
     const salvo = Number(globalThis.localStorage?.getItem(CHAVE_DESCONTO) ?? '');
     return Number.isFinite(salvo) && salvo > 0 && salvo < 100 ? salvo : 0;
   });
-  const [prazo, setPrazo] = useState(() => daquiA(30));
-  const [observacao, setObservacao] = useState('');
+  const [prazo, setPrazo] = useState(() => remessa ? remessa.prazoAcerto ?? '' : daquiA(30));
+  const [observacao, setObservacao] = useState(remessa?.observacao ?? '');
   const [erro, setErro] = useState<string | null>(null);
   const [enviando, setEnviando] = useState(false);
   const [novoContatoAberto, setNovoContatoAberto] = useState(false);
@@ -243,10 +249,23 @@ export function NovaRemessaModal({ aberto, onAbertoChange, onCriada }: NovaRemes
   useEffect(() => {
     if (!aberto) return;
     let vivo = true;
-    loadManualOrderFormData(v => { if (vivo) setClientes(v); }, v => { if (vivo) setProdutos(v); })
+    loadManualOrderFormData(v => {
+      if (vivo) setClientes(remessa && !v.some(c => c.id === remessa.cliente.id)
+        ? [...v, { ...remessa.cliente, bling_id: '' }] : v);
+    }, v => {
+      if (!vivo) return;
+      const comEstoqueDaRemessa = v.map(p => ({ ...p,
+        estoque: (p.estoque ?? 0) + (remessa?.itens.find(i => i.produtoId === p.id)?.enviada ?? 0),
+      }));
+      setProdutos(comEstoqueDaRemessa);
+      if (remessa) setItens(atuais => atuais.map(i => {
+        const p = comEstoqueDaRemessa.find(p => p.id === i.produtoId);
+        return p ? { ...i, disponivel: disponivelDoProduto(p) } : i;
+      }));
+    })
       .catch(() => { if (vivo) setErro('Não foi possível carregar clientes e produtos.'); });
     return () => { vivo = false; };
-  }, [aberto]);
+  }, [aberto, remessa]);
 
   const cliente = clientes.find(c => c.id === clienteId) ?? null;
   const precoDe = (item: ItemDaRemessaNova) => item.precoManual ?? precoDeAtacado(item.precoCadastro, descontoPct);
@@ -273,7 +292,8 @@ export function NovaRemessaModal({ aberto, onAbertoChange, onCriada }: NovaRemes
     setErro(null);
     setEnviando(true);
     if (descontoPct > 0) globalThis.localStorage?.setItem(CHAVE_DESCONTO, String(descontoPct));
-    const resposta = await enviarConsignacao('/api/consignacoes', {
+    const resposta = await enviarConsignacao(remessa ? `/api/consignacoes/${remessa.id}` : '/api/consignacoes', {
+      ...(remessa ? { operacao: 'editar', revisao: remessa.revisao ?? 0 } : {}),
       clienteId,
       observacao: observacao.trim() || undefined,
       prazoAcerto: prazo || null,
@@ -303,8 +323,8 @@ export function NovaRemessaModal({ aberto, onAbertoChange, onCriada }: NovaRemes
       onAbertoChange={onAbertoChange}
       tamanho="lg"
       eyebrow="Consignação"
-      titulo="Nova remessa em consignação"
-      descricao="A mercadoria sai do estoque agora; o valor só entra no financeiro quando a loja pagar."
+      titulo={remessa ? 'Editar consignação' : 'Nova remessa em consignação'}
+      descricao={remessa ? 'Confira os dados e os itens. A edição fica bloqueada após o primeiro pagamento.' : 'A mercadoria sai do estoque agora; o valor só entra no financeiro quando a loja pagar.'}
       descricaoOculta={false}
       rodape={
         <RodapeDeModal
@@ -319,7 +339,7 @@ export function NovaRemessaModal({ aberto, onAbertoChange, onCriada }: NovaRemes
               style={{ background: 'var(--accent)', borderColor: 'var(--accent)', color: 'var(--accent-fg)' }}
             >
               {enviando ? <Loader2 className="w-4 h-4 animate-spin" /> : <CheckCircle2 className="w-4 h-4" />}
-              Enviar para a loja
+              {remessa ? 'Salvar alterações' : 'Enviar para a loja'}
             </button>
           }
         />

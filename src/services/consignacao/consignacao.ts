@@ -28,6 +28,7 @@ export const novaRemessaSchema = z.object({
 });
 
 export const operacaoDaRemessaSchema = z.discriminatedUnion('operacao', [
+  novaRemessaSchema.extend({ operacao: z.literal('editar'), revisao: z.number().int().nonnegative() }),
   z.object({
     operacao: z.literal('pagamento'),
     valor: z.number().positive().max(10000000),
@@ -43,6 +44,7 @@ export const operacaoDaRemessaSchema = z.discriminatedUnion('operacao', [
   }),
   z.object({ operacao: z.literal('encerrar'), observacao: z.string().trim().max(500).optional() }),
   z.object({ operacao: z.literal('reenviar_bling') }),
+  z.object({ operacao: z.literal('confirmar_deposito'), itemId: uuid }),
   /** A pessoa conferiu no Bling um lançamento indeterminado: entrou ou não. */
   z.object({ operacao: z.literal('conferir_bling'), itemId: uuid, eventoId: uuid.nullable(), entrou: z.boolean() }),
 ]);
@@ -78,6 +80,7 @@ export interface ResumoDoBling {
   readonly falhas: number;
   /** Nada foi tentado: o depósito do Bling não pôde ser escolhido com segurança. */
   readonly semDeposito: boolean;
+  readonly motivos?: readonly string[];
 }
 
 export type DesfechoDaConsignacao =
@@ -94,11 +97,34 @@ const devolvida = z.object({
   eventoId: uuid,
   itens: z.array(z.object({ itemId: uuid, blingId: z.string().min(1), quantidade: z.number().int().positive() })),
 });
+const editada = z.object({
+  numero: z.number().int().positive(),
+  itens: z.array(z.object({ itemId: uuid, eventoId: uuid.nullable(), blingId: z.string().min(1), quantidade: z.number().int().positive() })),
+});
 
 function estadoDoLancamento(escrita: EscritaRemota): 'lancado' | 'indeterminado' | 'falhou' {
   if (escrita._tag === 'EscritaAceita') return 'lancado';
   return escrita._tag === 'RemotoIndeterminado' ? 'indeterminado' : 'falhou';
 }
+
+/** Categorias nossas: nenhum texto ou corpo sensível do provedor chega à tela. */
+function motivoDaFalha(escrita: EscritaRemota): string | null {
+  if (escrita._tag === 'RemotoLimitado') return 'Limite de requisições do Bling atingido. Aguarde antes de reenviar.';
+  if (escrita._tag === 'RemotoAusente') return 'Produto não encontrado no Bling. Confira o vínculo do produto.';
+  if (escrita._tag !== 'RemotoRecusou') return null;
+  if (escrita.status === 401) return 'A conexão com o Bling precisa ser renovada.';
+  if (escrita.status === 403) return 'O Bling não autorizou movimentar estoque. Confira as permissões da integração.';
+  if (escrita.status === 400 || escrita.status === 422) return 'O Bling recusou os dados da movimentação. Confira produto, depósito e quantidade.';
+  return 'O Bling recusou a movimentação. Confira a integração antes de reenviar.';
+}
+
+const tentativaDeLancamento = z.object({
+  tentativa: uuid,
+  blingId: z.string().regex(/^\d+$/u),
+  quantidade: z.number().int().positive(),
+  operacao: z.enum(['E', 'S']),
+  depositoId: z.number().int().positive().safe(),
+});
 
 async function lancarNoBling(
   portas: PortasDaConsignacao,
@@ -108,24 +134,40 @@ async function lancarNoBling(
   lancamentos: readonly LancamentoPendente[],
 ): Promise<ResumoDoBling> {
   const resumo = { lancados: 0, indeterminados: 0, falhas: 0, semDeposito: false };
+  const motivos = new Set<string>();
   if (lancamentos.length === 0) return resumo;
   const deposito = await portas.deposito();
-  if (deposito === null || deposito === 'indisponivel') return { ...resumo, semDeposito: true };
 
   for (const item of lancamentos) {
-    const operacao = item.eventoId === null ? 'S' : 'E';
+    // A RPC trava a remessa, relê a quantidade atual e reserva uma única
+    // tentativa ANTES do HTTP. Edição/reenvio concorrentes não repetem a baixa.
+    const reserva = await portas.rpc(scope, 'reivindicar_bling', consignacaoId, {
+      itemId: item.itemId, eventoId: item.eventoId, depositoId: deposito && deposito !== 'indisponivel' ? deposito.id : null,
+    });
+    if (reserva._tag !== 'ok') { resumo.indeterminados += 1; continue; }
+    if (reserva.valor === null) continue;
+    if (z.object({ semDeposito: z.literal(true) }).safeParse(reserva.valor).success) { resumo.semDeposito = true; continue; }
+    const tentativa = tentativaDeLancamento.safeParse(reserva.valor);
+    if (!tentativa.success) { resumo.indeterminados += 1; continue; }
+    const { operacao, quantidade, blingId, tentativa: token, depositoId } = tentativa.data;
     const observacoes = item.eventoId === null
       ? `ORBITA: remessa em consignação nº ${numero}`
-      : `ORBITA: devolução da consignação nº ${numero}`;
-    const estado = estadoDoLancamento(await portas.lancar(item.blingId, deposito.id, operacao, item.quantidade, observacoes));
+      : `ORBITA: ajuste da consignação nº ${numero}`;
+    const escrita = await portas.lancar(blingId, depositoId, operacao, quantidade, observacoes);
+    const estado = estadoDoLancamento(escrita);
+    const motivo = motivoDaFalha(escrita);
+    const registro = await portas.rpc(scope, 'registrar_bling', consignacaoId, {
+      itemId: item.itemId, eventoId: item.eventoId, estado, tentativa: token, motivo,
+    });
+    // A reserva permanece indeterminada se o registro se perder. Não oferecer
+    // reenvio como se fosse uma recusa comprovada.
+    if (registro._tag !== 'ok') { resumo.indeterminados += 1; continue; }
     if (estado === 'lancado') resumo.lancados += 1;
     else if (estado === 'indeterminado') resumo.indeterminados += 1;
     else resumo.falhas += 1;
-    // Se o registro falhar, o item continua pendente/falhou; reenviar só repete
-    // o que não foi registrado como lançado ou indeterminado.
-    await portas.rpc(scope, 'registrar_bling', consignacaoId, { itemId: item.itemId, eventoId: item.eventoId, estado });
+    if (motivo) motivos.add(motivo);
   }
-  return resumo;
+  return motivos.size ? { ...resumo, motivos: [...motivos] } : resumo;
 }
 
 export async function criarRemessa(portas: PortasDaConsignacao, scope: VerifiedOrganizationScope, pedido: NovaRemessa): Promise<DesfechoDaConsignacao> {
@@ -144,6 +186,12 @@ export async function operarRemessa(
   consignacaoId: string,
   pedido: OperacaoDaRemessa,
 ): Promise<DesfechoDaConsignacao> {
+  if (pedido.operacao === 'confirmar_deposito') {
+    const deposito = await portas.deposito();
+    if (!deposito || deposito === 'indisponivel') return { _tag: 'recusado', status: 409, mensagem: 'Não foi possível identificar um único depósito ativo. Confira a integração com o Bling.' };
+    const resultado = await portas.rpc(scope, 'confirmar_deposito', consignacaoId, { itemId: pedido.itemId, depositoId: deposito.id });
+    return resultado._tag === 'ok' ? { _tag: 'ok', id: consignacaoId } : resultado;
+  }
   if (pedido.operacao === 'reenviar_bling') {
     const pendentes = await portas.pendentes(scope, consignacaoId);
     if (pendentes === null) return { _tag: 'recusado', status: 404, mensagem: 'Remessa não encontrada.' };
@@ -161,6 +209,12 @@ export async function operarRemessa(
   const { operacao, ...dados } = pedido;
   const resultado = await portas.rpc(scope, operacao, consignacaoId, dados);
   if (resultado._tag !== 'ok') return resultado;
+  if (operacao === 'editar') {
+    const edicao = editada.safeParse(resultado.valor);
+    if (!edicao.success) return { _tag: 'indisponivel' };
+    const bling = await lancarNoBling(portas, scope, consignacaoId, edicao.data.numero, edicao.data.itens);
+    return { _tag: 'ok', id: consignacaoId, bling };
+  }
   if (operacao !== 'devolucao') return { _tag: 'ok', id: consignacaoId };
 
   const devolucao = devolvida.safeParse(resultado.valor);

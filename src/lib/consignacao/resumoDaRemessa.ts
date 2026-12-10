@@ -17,22 +17,25 @@ export interface ItemDaRemessa {
   readonly vendida: number;
   readonly precoUnitario: number;
   readonly blingSaida: 'pendente' | 'lancado' | 'indeterminado' | 'falhou';
+  readonly blingFalha?: string | null;
+  readonly blingDepositoId?: number | null;
 }
 
 export interface EventoDaRemessa {
   readonly id: string;
-  readonly tipo: 'pagamento' | 'conferencia' | 'devolucao' | 'encerramento';
+  readonly tipo: 'pagamento' | 'conferencia' | 'devolucao' | 'encerramento' | 'edicao';
   readonly data: string;
   readonly valor: number | null;
   readonly formaPagamento: string | null;
   readonly observacao: string | null;
-  readonly itens: ReadonlyArray<{ readonly itemId: string; readonly quantidade?: number; readonly naLoja?: number; readonly bling?: string }>;
+  readonly itens: ReadonlyArray<{ readonly itemId: string; readonly quantidade?: number; readonly naLoja?: number; readonly bling?: string; readonly falha?: string | null; readonly operacao?: string }>;
   readonly criadoEm: string;
 }
 
 export interface Remessa {
   readonly id: string;
   readonly numero: number;
+  readonly revisao?: number;
   readonly situacao: 'aberta' | 'encerrada';
   readonly cliente: { readonly id: string; readonly nome: string };
   readonly observacao: string | null;
@@ -59,6 +62,10 @@ export interface ResumoDaRemessa {
 
 const centavos = (valor: number) => Math.round(valor * 100) / 100;
 
+export function podeEditarRemessa(remessa: Remessa): boolean {
+  return remessa.situacao === 'aberta' && !remessa.eventos.some(e => e.tipo === 'pagamento');
+}
+
 export function naLoja(item: ItemDaRemessa): number {
   return Math.max(0, item.enviada - item.devolvida - item.vendida);
 }
@@ -72,15 +79,15 @@ export function resumirRemessa(remessa: Remessa, hoje: string): ResumoDaRemessa 
     valorNaLoja += naLoja(item) * item.precoUnitario;
     valorVendido += item.vendida * item.precoUnitario;
     emAbertoBruto += (item.enviada - item.devolvida) * item.precoUnitario;
-    if (item.blingSaida !== 'lancado') pendencias += 1;
-    if (item.blingSaida === 'indeterminado') indeterminados += 1;
+    if (item.enviada > 0 && item.blingSaida !== 'lancado') pendencias += 1;
+    if (item.enviada > 0 && item.blingSaida === 'indeterminado') indeterminados += 1;
   }
   let recebido = 0;
   let ultimaConferencia: string | null = null;
   for (const evento of remessa.eventos) {
     if (evento.tipo === 'pagamento') recebido += evento.valor ?? 0;
     if (evento.tipo === 'conferencia' && (ultimaConferencia === null || evento.data > ultimaConferencia)) ultimaConferencia = evento.data;
-    if (evento.tipo === 'devolucao') {
+    if (evento.tipo === 'devolucao' || evento.tipo === 'edicao') {
       for (const item of evento.itens) {
         if (item.bling !== 'lancado') pendencias += 1;
         if (item.bling === 'indeterminado') indeterminados += 1;

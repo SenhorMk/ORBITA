@@ -170,7 +170,8 @@ schema_paths = [
   "../database/103_propostas_resolucao_sac.sql",
   "../database/104_assistente_edicao_produtos.sql",
   "../database/105_consignacao.sql",
-  "../database/106_configuracao_do_assistente.sql"
+  "../database/106_configuracao_do_assistente.sql",
+  "../database/107_edicao_da_consignacao.sql"
 ]
 
 [db.seed]

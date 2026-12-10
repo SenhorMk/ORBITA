@@ -115,7 +115,7 @@ export function Consignacoes({ organizacaoId }: { readonly organizacaoId: string
         onAbertoChange={setNovaAberta}
         onCriada={mensagem => { setAviso(mensagem); setVisao('abertas'); void recarregar(); }}
       />
-      <DrawerDaRemessa remessa={selecionada} onFechar={() => setSelecionadaId(null)} onAlterada={recarregar} />
+      <DrawerDaRemessa key={selecionadaId ?? 'fechada'} remessa={selecionada} onFechar={() => setSelecionadaId(null)} onAlterada={recarregar} />
     </section>
   );
 }
