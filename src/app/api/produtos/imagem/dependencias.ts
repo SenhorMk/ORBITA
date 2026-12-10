@@ -6,7 +6,7 @@ import { MENSAGEM_PUBLICA_DE_FALHA, registrarFalhaInterna } from '@/lib/observab
 import { supabaseServer } from '@/lib/supabaseServer';
 import { VALIDADE_DA_IMPORTACAO_NO_BLING_S } from '@/lib/config/produtoImagemContract';
 import { ProdutoImagemRepository } from '@/repositories/produtoImagemRepository';
-import { SupabaseArmazenamentoDeImagem } from '@/services/armazenamentoDeImagem';
+import { armazenamentoDeImagem as armazenamento } from '@/services/armazenamentoDeImagemEscolhido';
 import { bling } from '@/services/bling';
 import {
   estadoAposSincronizacao,
@@ -23,7 +23,6 @@ import type { FotoDoProdutoDependencies } from './handler';
  * escopo pelo vínculo persistido e capacidade `organization:manage`.
  */
 const store = new ProdutoImagemRepository(supabaseServer);
-const armazenamento = new SupabaseArmazenamentoDeImagem(supabaseServer);
 
 /**
  * A convergência com o Bling. O orçamento cabe na função da rota
