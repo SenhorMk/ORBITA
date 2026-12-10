@@ -2,12 +2,12 @@
   "version": 1,
   "fingerprint": "48847c44261a3d7cdf78ee91aa742ef5d02910b73ab19139b99f83a5bc80f337",
   "counts": {
-    "relations": 92,
-    "columns": 936,
+    "relations": 96,
+    "columns": 952,
     "policies": 76,
-    "functions": 236,
-    "constraints": 520,
-    "indexes": 324,
+    "functions": 242,
+    "constraints": 533,
+    "indexes": 328,
     "triggers": 93
   }
 }
