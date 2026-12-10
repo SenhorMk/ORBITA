@@ -164,4 +164,56 @@ describe('releitura sem F5', () => {
     avisarDadosAlterados(['financeiro']);
     expect(vi.mocked(fetchWithAuth).mock.calls.length).toBe(chamadas);
   });
+
+  it('não relê pelo intervalo com a aba escondida', async () => {
+    vi.useFakeTimers({ shouldAdvanceTime: true });
+    const visibilidade = vi.spyOn(document, 'visibilityState', 'get').mockReturnValue('hidden');
+    try {
+      vi.mocked(fetchWithAuth).mockResolvedValue(resposta(dadosCom('20')));
+      render(<Sonda escopo={ESCOPO_A} />);
+      await waitFor(() => expect(screen.getByTestId('pedido')).toHaveTextContent('20'));
+      const chamadas = vi.mocked(fetchWithAuth).mock.calls.length;
+
+      await act(async () => { await vi.advanceTimersByTimeAsync(90_000); });
+      expect(vi.mocked(fetchWithAuth).mock.calls.length).toBe(chamadas);
+
+      visibilidade.mockReturnValue('visible');
+      await act(async () => { await vi.advanceTimersByTimeAsync(30_000); });
+      expect(vi.mocked(fetchWithAuth).mock.calls.length).toBe(chamadas + 1);
+    } finally {
+      visibilidade.mockRestore();
+      vi.useRealTimers();
+    }
+  });
+});
+
+describe('fotos do painel', () => {
+  it('mantém a URL assinada da foto entre releituras, para o navegador usar o cache', async () => {
+    const comFoto = (token: string) => {
+      const corpo = dadosCom('20');
+      return { ...corpo, data: { ...corpo.data,
+        produtos: [{ id: 'p1', nome: 'Rapé', imagem_storage_path: 'org/p1.png', imagem_url: `https://s/p1?token=${token}` }] } };
+    };
+    function Fotos() {
+      const painel = useLeituraDoPainel(ESCOPO_A);
+      return (
+        <div>
+          <span data-testid="foto">{painel.dados?.produtos[0]?.imagem_url ?? '(nenhuma)'}</span>
+          <span data-testid="pedido">{painel.dados?.pedidos[0]?.numero ?? '(nenhum)'}</span>
+          <button type="button" onClick={() => { void painel.recarregar(); }}>recarregar</button>
+        </div>
+      );
+    }
+    vi.mocked(fetchWithAuth).mockResolvedValue(resposta(comFoto('1')));
+    render(<Fotos />);
+    await waitFor(() => expect(screen.getByTestId('foto')).toHaveTextContent('token=1'));
+
+    const segunda = comFoto('2');
+    segunda.data.pedidos = [{ id: '21', numero: '21', total: 40, status: 'Entregue' }];
+    vi.mocked(fetchWithAuth).mockResolvedValue(resposta(segunda));
+    await userEvent.click(screen.getByRole('button', { name: 'recarregar' }));
+
+    await waitFor(() => expect(screen.getByTestId('pedido')).toHaveTextContent('21'));
+    expect(screen.getByTestId('foto')).toHaveTextContent('token=1');
+  });
 });

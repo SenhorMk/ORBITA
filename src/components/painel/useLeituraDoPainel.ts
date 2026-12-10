@@ -8,6 +8,8 @@ import { fetchWithAuth } from '@/lib/fetchWithAuth';
 import { descreverErro } from '@/lib/erroLegivel';
 import { useAoAlterarDados } from '@/lib/dadosAlterados';
 
+import { estabilizarUrlsDeImagem, type UrlsGuardadas } from './urlsDeImagemEstaveis';
+
 /** O que `GET /api/dashboard` devolve. O contrato não mudou. */
 export interface DadosDoPainel {
   pedidos: PedidoEnriquecido[];
@@ -32,6 +34,30 @@ interface DoEscopo<T> {
 }
 
 const INTERVALO_DE_ATUALIZACAO_MS = 30_000;
+
+/**
+ * Releitura periódica só com a aba visível: escondida, não há quem veja e ela só
+ * gastaria banco. Voltar para a aba (depois de mexer no Bling, por exemplo) relê
+ * na hora, sem esperar o intervalo. Devolve a limpeza do efeito.
+ */
+function agendarReleituras(reler: () => void): () => void {
+  const intervalo = setInterval(() => {
+    if (document.visibilityState !== 'hidden') reler();
+  }, INTERVALO_DE_ATUALIZACAO_MS);
+  const aoVoltar = () => { if (document.visibilityState === 'visible') reler(); };
+  document.addEventListener('visibilitychange', aoVoltar);
+  return () => { clearInterval(intervalo); document.removeEventListener('visibilitychange', aoVoltar); };
+}
+
+function comUrlsEstaveis(dados: DadosDoPainel, guardadas: UrlsGuardadas, agora = Date.now()): DadosDoPainel {
+  return {
+    ...dados,
+    produtos: estabilizarUrlsDeImagem(dados.produtos ?? [], guardadas, agora),
+    ...(dados.produtosArquivados
+      ? { produtosArquivados: estabilizarUrlsDeImagem(dados.produtosArquivados, guardadas, agora) }
+      : {}),
+  };
+}
 
 /**
  * A leitura operacional do painel, **carimbada pelo escopo que a produziu**.
@@ -72,6 +98,8 @@ export function useLeituraDoPainel(escopo: string | null) {
   const [erro, setErro] = useState<DoEscopo<string> | null>(null);
   const [buscando, setBuscando] = useState(false);
   const escopoAtualRef = useRef(escopo);
+  // URLs assinadas das fotos, por escopo: trocar de organização começa do zero.
+  const urlsGuardadasRef = useRef<UrlsGuardadas>(new Map());
 
   const lerNoEscopo = useCallback(async (doEscopo: string) => {
     setBuscando(true);
@@ -87,7 +115,7 @@ export function useLeituraDoPainel(escopo: string | null) {
         return;
       }
       setErro(null);
-      setLeitura({ escopo: doEscopo, valor: result.data as DadosDoPainel });
+      setLeitura({ escopo: doEscopo, valor: comUrlsEstaveis(result.data as DadosDoPainel, urlsGuardadasRef.current) });
     } catch (problema: unknown) {
       if (escopoAtualRef.current !== doEscopo) return;
       setErro({ escopo: doEscopo, valor: descreverErro(problema) });
@@ -106,19 +134,14 @@ export function useLeituraDoPainel(escopo: string | null) {
 
   useEffect(() => {
     escopoAtualRef.current = escopo;
+    urlsGuardadasRef.current = new Map();
     if (escopo === null) return;
     // A leitura é disparada e esquecida: tudo que ela grava acontece depois da
     // resposta do servidor, nunca durante o efeito.
     void (async () => {
       await lerNoEscopo(escopo);
     })();
-    const intervalo = setInterval(() => {
-      void lerNoEscopo(escopo);
-    }, INTERVALO_DE_ATUALIZACAO_MS);
-    // Voltar para a aba (depois de mexer no Bling, por exemplo) relê na hora, sem esperar o intervalo.
-    const aoVoltar = () => { if (document.visibilityState === 'visible') void lerNoEscopo(escopo); };
-    document.addEventListener('visibilitychange', aoVoltar);
-    return () => { clearInterval(intervalo); document.removeEventListener('visibilitychange', aoVoltar); };
+    return agendarReleituras(() => { void lerNoEscopo(escopo); });
   }, [escopo, lerNoEscopo]);
 
   const valeAgora = escopo !== null && leitura !== null && leitura.escopo === escopo;
