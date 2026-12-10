@@ -88,3 +88,6 @@ auditoria.txt
 # nunca no repositorio.
 e2e/.diarios/
 e2e/.manifests/
+
+# Resultados locais da bateria do bot (npm run eval:assistente)
+avaliacao-resultados/

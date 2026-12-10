@@ -17,6 +17,8 @@ export default defineConfig(({ mode }) => {
         ORBITA_EVAL_GROQ: '1',
         ...(env.GROQ_API_KEY ? { GROQ_API_KEY: env.GROQ_API_KEY } : {}),
         ...(env.GROQ_AI_API_KEY ? { GROQ_AI_API_KEY: env.GROQ_AI_API_KEY } : {}),
+        ...(env.ANTHROPIC_API_KEY ? { ANTHROPIC_API_KEY: env.ANTHROPIC_API_KEY } : {}),
+        ...(env.ORBITA_EVAL_MODELO ? { ORBITA_EVAL_MODELO: env.ORBITA_EVAL_MODELO } : {}),
       },
     },
     resolve: { alias: { '@': path.resolve(__dirname, './src') } },

@@ -105,6 +105,8 @@ export async function executarConsultas(
   catalogo: () => Promise<readonly ItemDoCatalogo[]>,
   conversa: Conversa,
   agora: Date = new Date(),
+  /** Ferramentas que a loja liberou na aba Assistente; ausente = todas (configuração antiga). */
+  permitidas?: ReadonlySet<NomeDaFerramenta>,
 ): Promise<ResultadoDasConsultas> {
   const resultados: ResultadoDaFerramenta[] = [];
   let itensCitaveis: readonly ItemDoCatalogo[] = [];
@@ -114,7 +116,10 @@ export async function executarConsultas(
   const busca = assunto.busca.join(' ');
   const linhas = selecionarLinhas(conhecimento, assunto.linhas);
 
-  try {
+  if (permitidas && !permitidas.has('consultar_catalogo')) {
+    resultados.push({ ferramenta: 'consultar_catalogo', ok: false,
+      conteudo: 'Consulta ao catálogo desligada pela loja: não cite preço, estoque nem produtos do ERP; se a pessoa precisar, use acao "encaminhar".' });
+  } else try {
     const itens = await catalogo();
     todos = itens;
     itensCitaveis = selecionarRelevantes(itens, `${busca}${linhas.length ? ' defumador' : ''}`);

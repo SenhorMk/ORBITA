@@ -1,6 +1,7 @@
 'use client';
 
 import {
+  Bot,
   Building2,
   CreditCard,
   DollarSign,
@@ -12,7 +13,7 @@ import {
   Users,
 } from 'lucide-react';
 
-/** Os nove destinos do produto. */
+/** Os destinos do produto. */
 export type TabType =
   | 'dashboard'
   | 'sales'
@@ -22,6 +23,7 @@ export type TabType =
   | 'sac'
   | 'organization'
   | 'integrations'
+  | 'assistant'
   | 'billing';
 
 interface UserSession {
@@ -45,6 +47,7 @@ const DESTINOS: ReadonlyArray<{ id: TabType; label: string; Icone: typeof Layout
   { id: 'sac', label: 'SAC / Atendimento', Icone: MessageSquare },
   { id: 'organization', label: 'Organização & Membros', Icone: Building2 },
   { id: 'integrations', label: 'Integrações (Bling / Chatwoot)', Icone: Plug },
+  { id: 'assistant', label: 'Assistente de atendimento', Icone: Bot },
   { id: 'billing', label: 'Plano & Faturamento', Icone: CreditCard },
 ];
 

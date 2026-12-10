@@ -7,7 +7,7 @@ import { logger } from '../../lib/observability/logger';
 import { ConfiguracaoProvedoresHaux } from './provedoresHaux';
 import type { ItemDoCatalogo } from './assistente/catalogo';
 import type { ConhecimentoDaOrganizacao } from './assistente/conhecimento';
-import { executarConsultas, type Conversa, type ResultadoDasConsultas } from './assistente/ferramentas';
+import { executarConsultas, type Conversa, type NomeDaFerramenta, type ResultadoDasConsultas } from './assistente/ferramentas';
 import { rastrearPoliticas } from './assistente/politicas';
 import { prometeTransferencia, validarResposta, type PoliticasNoContexto } from './assistente/validacao';
 
@@ -50,6 +50,10 @@ export interface FonteDeConhecimento {
   readonly catalogo: () => Promise<readonly ItemDoCatalogo[]>;
   /** Relógio da vigência das políticas (testes); padrão: agora. */
   readonly agora?: () => Date;
+  /** Preferências de estilo da aba Assistente; vêm depois das regras globais. */
+  readonly estilo?: string;
+  /** Ferramentas liberadas pela loja; ausente = todas. */
+  readonly permitidas?: ReadonlySet<NomeDaFerramenta>;
 }
 
 const MENSAGEM = /<mensagem ordem="\d+">([\s\S]*?)<\/mensagem>/gu;
@@ -187,7 +191,7 @@ export function criarModeloHauxPorAiSdk(modelo: LanguageModel, provedor: ModeloD
       if (parada?.aborted) return null;
       const conhecimento = fonte?.conhecimento ?? null;
       const conversa = conversaDaEntrada(entrada);
-      const consultas = fonte ? await executarConsultas(fonte.conhecimento, fonte.catalogo, conversa, fonte.agora?.()) : null;
+      const consultas = fonte ? await executarConsultas(fonte.conhecimento, fonte.catalogo, conversa, fonte.agora?.(), fonte.permitidas) : null;
       if (consultas) {
         // Rastreio: quais registros (id@versão:estado) foram oferecidos ao modelo. Não prova a resposta:
         // a validação confere cada afirmação contra o texto aprovado.
@@ -196,7 +200,7 @@ export function criarModeloHauxPorAiSdk(modelo: LanguageModel, provedor: ModeloD
           itens: consultas.itensCitaveis.length, politicas: rastrearPoliticas(consultas.politicas) });
       }
       try {
-        const resultado = await generateText({ model: modelo, system: INSTRUCOES_GLOBAIS,
+        const resultado = await generateText({ model: modelo, system: fonte?.estilo ? [INSTRUCOES_GLOBAIS, fonte.estilo].join('\n\n') : INSTRUCOES_GLOBAIS,
           prompt: `${blocoDeContexto(conhecimento, consultas)}\n${entrada}`,
           output: Output.object({ schema: Resposta }),
           abortSignal: parada ? AbortSignal.any([abortSignal, parada]) : abortSignal,
