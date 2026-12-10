@@ -18,7 +18,8 @@ export const VALIDADE_DO_ENVIO_R2_S = 5 * 60;
 export const CACHE_DA_FOTO = 'private, max-age=3600';
 
 export interface ConfiguracaoR2 {
-  readonly contaId: string;
+  /** O endpoint S3 que o painel do R2 mostra, ex.: `https://<conta>.r2.cloudflarestorage.com`. */
+  readonly endpoint: string;
   readonly bucket: string;
   readonly chaveId: string;
   readonly segredo: string;
@@ -33,7 +34,7 @@ export interface ClienteR2 {
 export function criarClienteR2(config: ConfiguracaoR2): ClienteR2 {
   const s3 = new S3Client({
     region: 'auto',
-    endpoint: `https://${config.contaId}.r2.cloudflarestorage.com`,
+    endpoint: config.endpoint,
     credentials: { accessKeyId: config.chaveId, secretAccessKey: config.segredo },
   });
   return {

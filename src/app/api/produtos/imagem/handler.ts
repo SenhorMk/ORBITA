@@ -221,7 +221,7 @@ export function createAutorizarUploadHandler(deps: FotoDoProdutoDependencies) {
       registrarFalhaInterna('produtos.imagem.autorizar_upload', autorizacao.causa, { organizacaoId: scope.organizationId });
       return responder({ resultado: 'ArmazenamentoIndisponivel' });
     }
-    return responder({ resultado: 'UploadAutorizado', caminho, token: autorizacao.token });
+    return responder({ resultado: 'UploadAutorizado', caminho, token: autorizacao.token, envio: autorizacao.envio });
   };
 }
 

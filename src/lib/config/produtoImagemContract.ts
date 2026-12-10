@@ -192,7 +192,16 @@ export const sincronizacaoDeImagemSchema = z.object({ produtoId: z.string().uuid
 const estadoDaFotoNoBlingSchema = z.enum(ESTADOS_DA_FOTO_NO_BLING);
 
 export const respostaDeImagemSchema = z.discriminatedUnion('resultado', [
-  z.object({ resultado: z.literal('UploadAutorizado'), caminho: z.string(), token: z.string() }),
+  /**
+   * `envio`: PUT pré-assinado (R2). Quando vem, o navegador envia por ele com
+   * exatamente esses cabeçalhos, e `token` vem vazio; sem ele, `uploadToSignedUrl`.
+   */
+  z.object({
+    resultado: z.literal('UploadAutorizado'),
+    caminho: z.string(),
+    token: z.string(),
+    envio: z.object({ url: z.string().url(), cabecalhos: z.record(z.string(), z.string()) }).optional(),
+  }),
   /** `bling`: onde a sincronização com o Bling parou. Falha lá não desfaz a foto local. */
   z.object({ resultado: z.literal('ImagemConfirmada'), caminho: z.string(), url: z.string().nullable(), bling: estadoDaFotoNoBlingSchema }),
   /** `url` é a imagem do Bling que volta a valer, quando existe. */

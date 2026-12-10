@@ -7,6 +7,12 @@ import {
   type RespostaDeImagem,
 } from '@/lib/config/produtoImagemContract';
 
+/** `PUT` pré-assinado: os cabeçalhos entraram na assinatura e vão iguais. */
+export interface EnvioDaFoto {
+  readonly url: string;
+  readonly cabecalhos: Readonly<Record<string, string>>;
+}
+
 /**
  * O lado do navegador da foto do produto: as três etapas em sequência, e o
  * desfecho já traduzido para a tela.
@@ -18,8 +24,11 @@ import {
 export interface OperacoesDeFoto {
   /** `POST` autenticado numa rota do ORBITA. */
   postar(url: string, corpo: unknown): Promise<{ readonly status: number; readonly corpo: unknown }>;
-  /** `uploadToSignedUrl` do Storage. `true` quando o objeto foi aceito. */
-  enviarAoStorage(caminho: string, token: string, arquivo: File): Promise<boolean>;
+  /**
+   * `uploadToSignedUrl` do Storage, ou `PUT` em `envio` quando o servidor mandou um.
+   * `true` quando o objeto foi aceito.
+   */
+  enviarAoStorage(caminho: string, token: string, arquivo: File, envio?: EnvioDaFoto): Promise<boolean>;
 }
 
 export type DesfechoDaFoto =
@@ -80,7 +89,7 @@ export async function enviarFoto(
   }));
   if ('_tag' in autorizacao || autorizacao.resultado !== 'UploadAutorizado') return comoFalha(autorizacao);
 
-  const enviado = await operacoes.enviarAoStorage(autorizacao.caminho, autorizacao.token, arquivo);
+  const enviado = await operacoes.enviarAoStorage(autorizacao.caminho, autorizacao.token, arquivo, autorizacao.envio);
   if (!enviado) return { _tag: 'Falhou', mensagem: FALHA_NO_ENVIO, conflito: false };
 
   const confirmacao = lerResposta(await operacoes.postar('/api/produtos/imagem/confirmar', {

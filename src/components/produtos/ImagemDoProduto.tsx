@@ -45,7 +45,13 @@ const operacoesDoNavegador: OperacoesDeFoto = {
     });
     return { status: resposta.status, corpo: await resposta.json().catch(() => null) };
   },
-  async enviarAoStorage(caminho, token, arquivo) {
+  async enviarAoStorage(caminho, token, arquivo, envio) {
+    if (envio) {
+      // R2: PUT direto, sem credencial do ORBITA na requisição.
+      const resposta = await fetch(envio.url, { method: 'PUT', headers: { ...envio.cabecalhos }, body: arquivo })
+        .catch(() => null);
+      return resposta?.ok === true;
+    }
     const { error } = await supabase.storage
       .from(BUCKET_PRODUTO_IMAGENS)
       .uploadToSignedUrl(caminho, token, arquivo, { contentType: arquivo.type, upsert: false });

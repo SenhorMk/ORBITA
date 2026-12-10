@@ -44,6 +44,25 @@ function rede(roteiro: { confirmar?: unknown; remover?: unknown; sincronizar?: u
 
 const campoDeArquivo = () => document.getElementById('product-detail-foto') as HTMLInputElement;
 
+describe('envio direto ao R2', () => {
+  it('com envio na autorização, o arquivo vai por PUT com exatamente os cabeçalhos assinados', async () => {
+    const recebidos: Array<{ caminho: string; token: string; envio: unknown }> = [];
+    const envio = { url: 'https://r2.test/x?assinado', cabecalhos: { 'Content-Type': 'image/png', 'If-None-Match': '*' } };
+    const { enviarFoto } = await import('./fotoDoProduto');
+    await enviarFoto(arquivo(), { produtoId: ID, anterior: null }, {
+      async postar(url) {
+        if (url.endsWith('/upload')) return { status: 200, corpo: { resultado: 'UploadAutorizado', caminho: FOTO_B, token: '', envio } };
+        return { status: 200, corpo: { resultado: 'ImagemConfirmada', caminho: FOTO_B, url: 'https://s/b', bling: 'sincronizada' } };
+      },
+      async enviarAoStorage(caminho, token, _arquivo, e) {
+        recebidos.push({ caminho, token, envio: e });
+        return true;
+      },
+    });
+    expect(recebidos).toEqual([{ caminho: FOTO_B, token: '', envio }]);
+  });
+});
+
 describe('ImagemDoProduto', () => {
   it('produto novo, sem id: nada de upload — só o aviso', () => {
     const { operacoes, chamadas } = rede();

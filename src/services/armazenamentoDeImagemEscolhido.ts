@@ -9,7 +9,7 @@ const Ambiente = z.discriminatedUnion('MEDIA_PROVIDER', [
   z.object({ MEDIA_PROVIDER: z.literal('supabase') }),
   z.object({
     MEDIA_PROVIDER: z.literal('r2'),
-    R2_ACCOUNT_ID: z.string().regex(/^[0-9a-f]{32}$/u),
+    R2_ENDPOINT: z.string().url().refine((u) => u.startsWith('https://') && new URL(u).hostname.endsWith('.r2.cloudflarestorage.com')),
     R2_BUCKET: z.string().min(3),
     R2_ACCESS_KEY_ID: z.string().min(1),
     R2_SECRET_ACCESS_KEY: z.string().min(1),
@@ -37,7 +37,7 @@ export function escolherArmazenamentoDeImagem(
   if (lido.data.MEDIA_PROVIDER === 'supabase') return new SupabaseArmazenamentoDeImagem(supabaseServer);
   const r2 = lido.data;
   return new R2ArmazenamentoDeImagem(criarClienteR2({
-    contaId: r2.R2_ACCOUNT_ID, bucket: r2.R2_BUCKET, chaveId: r2.R2_ACCESS_KEY_ID, segredo: r2.R2_SECRET_ACCESS_KEY,
+    endpoint: r2.R2_ENDPOINT, bucket: r2.R2_BUCKET, chaveId: r2.R2_ACCESS_KEY_ID, segredo: r2.R2_SECRET_ACCESS_KEY,
   }), r2.R2_BUCKET);
 }
 
