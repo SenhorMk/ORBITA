@@ -7,8 +7,18 @@ import { BUCKET_PRODUTO_IMAGENS } from '@/lib/config/produtoImagemContract';
  * tipado. Nenhuma devolve o texto de erro do Supabase — ele não pode chegar à
  * resposta, e quem chama só precisa saber o que aconteceu.
  */
+export interface EnvioPreAssinado {
+  readonly url: string;
+  readonly cabecalhos: Readonly<Record<string, string>>;
+}
+
 export type AutorizacaoDeUpload =
-  | { readonly _tag: 'Autorizado'; readonly token: string }
+  /**
+   * `token`: o token de `uploadToSignedUrl` do Supabase Storage.
+   * `envio`: `PUT` pré-assinado (R2) com os cabeçalhos que entraram na
+   * assinatura; quando existe, o navegador envia por ele e `token` vem vazio.
+   */
+  | { readonly _tag: 'Autorizado'; readonly token: string; readonly envio?: EnvioPreAssinado }
   | { readonly _tag: 'Indisponivel'; readonly causa: unknown };
 
 export type InspecaoDeObjeto =

@@ -210,6 +210,17 @@ describe('etapa A — autorizar upload', () => {
     expect(armazenamento.uploadsAutorizados).toEqual([caminho(OBJ_B, 'webp')]);
   });
 
+  it('repassa o PUT pré-assinado do armazenamento (R2) junto com o caminho', async () => {
+    const envio = { url: 'https://conta.r2.cloudflarestorage.com/b/x?assinado', cabecalhos: { 'Content-Type': 'image/jpeg' } };
+    const d = deps();
+    const r = await upload({ produtoId: PRODUTO, tipo: 'image/jpeg', tamanho: 10 }, {
+      ...d,
+      armazenamento: { ...d.armazenamento, autorizarUpload: async () => ({ _tag: 'Autorizado', token: '', envio }) },
+    });
+    expect(r.status).toBe(200);
+    expect(r.corpo).toEqual({ resultado: 'UploadAutorizado', caminho: caminho(OBJ_B, 'jpg'), token: '', envio });
+  });
+
   it('ignora organizationId, organizacao_id e caminho mandados pelo navegador', async () => {
     const r = await upload({
       produtoId: PRODUTO, tipo: 'image/jpeg', tamanho: 10,

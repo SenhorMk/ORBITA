@@ -4,12 +4,10 @@ import { produtoRepository } from '@/repositories/produtoRepository';
 import { clienteRepository } from '@/repositories/clienteRepository';
 import { supabaseServer } from '@/lib/supabaseServer';
 import { resolveVerifiedOrganizationScope } from '@/lib/requestOrganizationContext';
-import { SupabaseArmazenamentoDeImagem } from '@/services/armazenamentoDeImagem';
+import { armazenamentoDeImagem } from '@/services/armazenamentoDeImagemEscolhido';
 import { comImagemEfetiva } from '@/services/imagemEfetivaDoProduto';
 
 export const dynamic = 'force-dynamic';
-
-const armazenamentoDeImagem = new SupabaseArmazenamentoDeImagem(supabaseServer);
 
 export async function GET(request: Request) {
   try {

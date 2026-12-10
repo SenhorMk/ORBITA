@@ -1,9 +1,8 @@
 import { NextResponse } from 'next/server';
 
 import { resolveVerifiedOrganizationScope } from '@/lib/requestOrganizationContext';
-import { supabaseServer } from '@/lib/supabaseServer';
 import { produtoRepository } from '@/repositories/produtoRepository';
-import { SupabaseArmazenamentoDeImagem } from '@/services/armazenamentoDeImagem';
+import { armazenamentoDeImagem } from '@/services/armazenamentoDeImagemEscolhido';
 import { comImagemEfetiva } from '@/services/imagemEfetivaDoProduto';
 
 /**
@@ -16,8 +15,6 @@ import { comImagemEfetiva } from '@/services/imagemEfetivaDoProduto';
  * `/api/dashboard`.
  */
 export const dynamic = 'force-dynamic';
-
-const armazenamentoDeImagem = new SupabaseArmazenamentoDeImagem(supabaseServer);
 
 export async function GET(request: Request) {
   const scopeResult = await resolveVerifiedOrganizationScope(request);
