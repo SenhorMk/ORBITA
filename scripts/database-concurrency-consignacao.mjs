@@ -19,33 +19,7 @@ export async function testarEdicaoDaConsignacao({ criar = () => createLocalDatab
       'select public.consignacao_operar($1,$2,$3,$4,$5) valor', [org, ator, operacao, id, { ...dados, protocolo: '2' }],
     )).rows[0].valor;
     const pedido = (quantidade, revisao = 0) => ({ revisao, clienteId: cliente, itens: [{ produtoId: produto, quantidade, precoUnitario: 10 }] });
-    let proximoLancamento = 700;
-    const confirmar = async id => {
-      const movimentos = (await a.query(`select id item_id,null::uuid evento_id from public.consignacao_itens
-        where consignacao_id=$1 and bling_saida in ('pendente','falhou')
-        union all select (i->>'itemId')::uuid,e.id from public.consignacao_eventos e cross join jsonb_array_elements(e.itens) i
-        where e.consignacao_id=$1 and e.tipo in ('edicao','devolucao') and i->>'bling' in ('pendente','falhou')`, [id])).rows;
-      for (const m of movimentos) {
-        const t = await op(a, 'reivindicar_bling', id, { itemId: m.item_id, eventoId: m.evento_id, depositoId: 5 });
-        await op(a, 'registrar_bling', id, { itemId: m.item_id, eventoId: m.evento_id, tentativa: t.tentativa, estado: 'lancado', lancamentoId: proximoLancamento++ });
-      }
-    };
-    const criarRemessa = async (confirmada = true) => {
-      const r = await op(a, 'criar', null, { ...pedido(6), chave: randomUUID() });
-      if (confirmada) await confirmar(r.id);
-      return r.id;
-    };
-    const { rows: [{ pid }] } = await b.query('select pg_backend_pid() pid');
-    const esperarTrava = async () => {
-      for (let n = 0; n < 100; n++) {
-        await a.query('select pg_stat_clear_snapshot()');
-        if ((await a.query('select wait_event_type from pg_stat_activity where pid=$1', [pid])).rows[0]?.wait_event_type === 'Lock') return;
-        await new Promise(resolve => setTimeout(resolve, 10));
-      }
-      assert.fail('a operação concorrente não aguardou um lock real');
-    };
-    const capturar = promessa => promessa.then(valor => ({ valor }), erro => ({ erro }));
-
+    const { confirmar, criarRemessa, esperarTrava, capturar, novoLancamento } = await prepararDisputa(a, b, op, pedido);
     const paga = await criarRemessa();
     await a.query('begin');
     await op(a, 'pagamento', paga, { valor: 1 });
@@ -74,7 +48,7 @@ export async function testarEdicaoDaConsignacao({ criar = () => createLocalDatab
     await a.query('commit');
     assert.equal((await concorrente).erro?.code, 'P0001', 'somente uma tentativa recebe direito de enviar');
     await assert.rejects(op(a, 'editar', enviada, pedido(3)), { code: 'P0001' });
-    await op(a, 'registrar_bling', enviada, { itemId, tentativa: primeira.tentativa, estado: 'lancado', lancamentoId: proximoLancamento++ });
+    await op(a, 'registrar_bling', enviada, { itemId, tentativa: primeira.tentativa, estado: 'lancado', lancamentoId: novoLancamento() });
     const ajuste = await op(a, 'editar', enviada, pedido(3));
     const reservada = await op(a, 'reivindicar_bling', enviada, { itemId, eventoId: ajuste.itens[0].eventoId, depositoId: 8 });
     assert.equal(reservada.depositoId, 5, 'depósito original prevalece sobre o depósito único atual');
@@ -96,3 +70,35 @@ export async function testarEdicaoDaConsignacao({ criar = () => createLocalDatab
     await Promise.allSettled([a.end(), b.end()]);
   }
 }
+
+async function prepararDisputa(a, b, op, pedido) {
+    let proximoLancamento = 700;
+    const confirmar = async id => {
+      const movimentos = (await a.query(`select id item_id,null::uuid evento_id from public.consignacao_itens
+        where consignacao_id=$1 and bling_saida in ('pendente','falhou')
+        union all select (i->>'itemId')::uuid,e.id from public.consignacao_eventos e cross join jsonb_array_elements(e.itens) i
+        where e.consignacao_id=$1 and e.tipo in ('edicao','devolucao') and i->>'bling' in ('pendente','falhou')`, [id])).rows;
+      for (const m of movimentos) {
+        const t = await op(a, 'reivindicar_bling', id, { itemId: m.item_id, eventoId: m.evento_id, depositoId: 5 });
+        await op(a, 'registrar_bling', id, { itemId: m.item_id, eventoId: m.evento_id, tentativa: t.tentativa, estado: 'lancado', lancamentoId: proximoLancamento++ });
+      }
+    };
+    const criarRemessa = async (confirmada = true) => {
+      const r = await op(a, 'criar', null, { ...pedido(6), chave: randomUUID() });
+      if (confirmada) await confirmar(r.id);
+      return r.id;
+    };
+    const { rows: [{ pid }] } = await b.query('select pg_backend_pid() pid');
+    const esperarTrava = async () => {
+      for (let n = 0; n < 100; n++) {
+        await a.query('select pg_stat_clear_snapshot()');
+        if ((await a.query('select wait_event_type from pg_stat_activity where pid=$1', [pid])).rows[0]?.wait_event_type === 'Lock') return;
+        await new Promise(resolve => setTimeout(resolve, 10));
+      }
+      assert.fail('a operação concorrente não aguardou um lock real');
+    };
+    const capturar = promessa => promessa.then(valor => ({ valor }), erro => ({ erro }));
+
+    return { confirmar, criarRemessa, esperarTrava, capturar, novoLancamento: () => proximoLancamento++ };
+}
+

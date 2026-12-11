@@ -1,6 +1,6 @@
 'use client';
 
-import { useEffect, useState, useDeferredValue, useRef } from 'react';
+import { useEffect, useState, useDeferredValue, useRef, type Dispatch, type SetStateAction } from 'react';
 import { AlertCircle, CheckCircle2, Loader2, Plus, Trash2, UserPlus, X } from 'lucide-react';
 
 import { Modal, RodapeDeModal } from '@/components/ui/modal';
@@ -219,6 +219,30 @@ interface NovaRemessaModalProps {
   readonly onFalha?: (mensagem: string) => void;
 }
 
+function useCatalogoDaRemessa(aberto: boolean, remessa: Remessa | undefined,
+  setClientes: Dispatch<SetStateAction<ClienteOption[]>>, setProdutos: Dispatch<SetStateAction<ProdutoOption[]>>,
+  setItens: Dispatch<SetStateAction<ItemDaRemessaNova[]>>, setErro: Dispatch<SetStateAction<string | null>>) {
+  useEffect(() => {
+    if (!aberto) return;
+    let vivo = true;
+    loadManualOrderFormData(v => {
+      if (vivo) setClientes(remessa && !v.some(c => c.id === remessa.cliente.id)
+        ? [...v, { ...remessa.cliente, bling_id: '' }] : v);
+    }, v => {
+      if (!vivo) return;
+      const comEstoqueDaRemessa = v.map(p => ({ ...p,
+        estoque: disponivelDoProduto(p) + (remessa?.itens.find(i => i.produtoId === p.id)?.enviada ?? 0), estoque_reservado: 0,
+      }));
+      setProdutos(comEstoqueDaRemessa);
+      if (remessa) setItens(atuais => atuais.map(i => {
+        const p = comEstoqueDaRemessa.find(p => p.id === i.produtoId);
+        return p ? { ...i, disponivel: disponivelDoProduto(p) } : i;
+      }));
+    }).catch(() => { if (vivo) setErro('Não foi possível carregar clientes e produtos.'); });
+    return () => { vivo = false; };
+  }, [aberto, remessa, setClientes, setProdutos, setItens, setErro]);
+}
+
 /**
  * Nova remessa em consignação: a loja leva a mercadoria agora e paga depois,
  * pelo preço de atacado. O estoque sai na hora (ORBITA e Bling); o financeiro
@@ -253,26 +277,7 @@ export function NovaRemessaModal({ aberto, onAbertoChange, onCriada, remessa, on
 
   useEffect(() => { if (erro || aviso) mensagemRef.current?.focus(); }, [erro, aviso]);
 
-  useEffect(() => {
-    if (!aberto) return;
-    let vivo = true;
-    loadManualOrderFormData(v => {
-      if (vivo) setClientes(remessa && !v.some(c => c.id === remessa.cliente.id)
-        ? [...v, { ...remessa.cliente, bling_id: '' }] : v);
-    }, v => {
-      if (!vivo) return;
-      const comEstoqueDaRemessa = v.map(p => ({ ...p,
-        estoque: disponivelDoProduto(p) + (remessa?.itens.find(i => i.produtoId === p.id)?.enviada ?? 0), estoque_reservado: 0,
-      }));
-      setProdutos(comEstoqueDaRemessa);
-      if (remessa) setItens(atuais => atuais.map(i => {
-        const p = comEstoqueDaRemessa.find(p => p.id === i.produtoId);
-        return p ? { ...i, disponivel: disponivelDoProduto(p) } : i;
-      }));
-    })
-      .catch(() => { if (vivo) setErro('Não foi possível carregar clientes e produtos.'); });
-    return () => { vivo = false; };
-  }, [aberto, remessa]);
+  useCatalogoDaRemessa(aberto, remessa, setClientes, setProdutos, setItens, setErro);
 
   const cliente = clientes.find(c => c.id === clienteId) ?? null;
   const precoDe = (item: ItemDaRemessaNova) => item.precoManual ?? precoDeAtacado(item.precoCadastro, descontoPct);
@@ -369,7 +374,7 @@ export function NovaRemessaModal({ aberto, onAbertoChange, onCriada, remessa, on
           <span className="mt-0.5">{erro}</span>
         </div>
       )}
-      {aviso && <div ref={mensagemRef} role="status" tabIndex={-1} className="text-sm text-slate-300 mb-5">{aviso}</div>}
+      {aviso && <div ref={mensagemRef} tabIndex={-1} className="text-sm text-slate-300 mb-5"><output>{aviso}</output></div>}
 
       <div className="space-y-5">
         <CampoDaLoja
