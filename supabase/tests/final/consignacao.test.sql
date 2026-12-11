@@ -26,7 +26,8 @@ insert into public.produtos(id,user_id,organizacao_id,bling_id,nome,preco,estoqu
 create function pg_temp.op(operacao text, consignacao uuid default null, dados jsonb default '{}'::jsonb,
  org uuid default 'b1050000-0000-4000-8000-000000000001')
 returns jsonb language sql as $$
-  select public.consignacao_operar(org,'a1050000-0000-4000-8000-000000000001',operacao,consignacao,dados||'{"protocolo":"2","depositoId":5}')
+  select public.consignacao_operar(org,'a1050000-0000-4000-8000-000000000001',operacao,consignacao,
+    jsonb_build_object('chave',gen_random_uuid(),'lancamentoId',777)||dados||'{"protocolo":"2","depositoId":5}')
 $$;
 create function pg_temp.remessa() returns jsonb language sql as $$
   select jsonb_build_object('clienteId','d1050000-0000-4000-8000-000000000001','itens',jsonb_build_array(
@@ -69,6 +70,13 @@ create temp table ids as select
   (select id from public.consignacao_itens where produto_id='c1050000-0000-4000-8000-000000000002') kuripe;
 
 -- 16-19. Pagamento por valor: título pago, limitado ao que está em aberto (6×12 + 2×30 = 132).
+-- O provedor confirmou as saídas antes de a remessa poder receber pagamentos.
+do $$ declare i record; t jsonb; begin
+ for i in select id from public.consignacao_itens where consignacao_id=(select remessa from ids) loop
+  t:=pg_temp.op('reivindicar_bling',(select remessa from ids),jsonb_build_object('itemId',i.id));
+  perform pg_temp.op('registrar_bling',(select remessa from ids),jsonb_build_object('itemId',i.id,'tentativa',t->>'tentativa','estado','lancado'));
+ end loop;
+end $$;
 select lives_ok($$select pg_temp.op('pagamento',(select remessa from ids),'{"valor":50,"data":"2026-12-01"}')$$,'pagamento parcial');
 select is((select situacao||':'||valor||':'||data_pagamento from public.titulos_financeiros
   where consignacao_id=(select remessa from ids)),'pago:50.00:2026-12-01','título já nasce pago na data do dinheiro');
@@ -90,12 +98,12 @@ select lives_ok($$select pg_temp.op('devolucao',(select remessa from ids),jsonb_
   jsonb_build_object('itemId',(select rape from ids),'quantidade',2))))$$,'devolução registrada');
 select is((select estoque from public.produtos where id='c1050000-0000-4000-8000-000000000002'),3,'kuripe voltou ao estoque');
 select throws_ok($$select pg_temp.op('devolucao',(select remessa from ids),jsonb_build_object('itens',jsonb_build_array(
-  jsonb_build_object('itemId',(select rape from ids),'quantidade',1))))$$,'22023',null,'devolução maior que o que está na loja');
-select lives_ok($$select pg_temp.op('registrar_bling',(select remessa from ids),
-  jsonb_build_object('itemId',(select rape from ids),'estado','lancado', 'tentativa',
-    pg_temp.op('reivindicar_bling',(select remessa from ids),jsonb_build_object('itemId',(select rape from ids)))->>'tentativa'))$$,'saída no Bling registrada');
+  jsonb_build_object('itemId',(select rape from ids),'quantidade',1))))$$,'P0001',null,'devolução anterior não confirmada impede nova devolução');
+select is((select bling_saida from public.consignacao_itens where id=(select rape from ids)),'lancado','saída no Bling registrada');
 
--- Lançamento indeterminado: só sai desse estado pela conferência da pessoa.
+-- Lançamento indeterminado: uma afirmação manual não pode confirmá-lo.
+-- Simula uma nova tentativa cujo retorno não chegou ao registro local.
+update public.consignacao_itens set bling_saida='pendente' where id=(select kuripe from ids);
 select lives_ok($$select pg_temp.op('registrar_bling',(select remessa from ids),
   jsonb_build_object('itemId',(select kuripe from ids),'estado','indeterminado', 'tentativa',
     pg_temp.op('reivindicar_bling',(select remessa from ids),jsonb_build_object('itemId',(select kuripe from ids)))->>'tentativa'))$$,'resposta perdida fica indeterminada');
@@ -104,8 +112,19 @@ select throws_ok($$select pg_temp.op('registrar_bling',(select remessa from ids)
   'indeterminado não é sobrescrito por um reenvio');
 -- Simula o fim do orçamento do HTTP antes de a pessoa reconciliar.
 update public.consignacao_itens set bling_tentativa_em=now()-interval '3 minutes' where id=(select kuripe from ids);
-select lives_ok($$select pg_temp.op('registrar_bling',(select remessa from ids),
-  jsonb_build_object('itemId',(select kuripe from ids),'estado','lancado','conferido',true))$$,'conferido no Bling: entrou');
+select throws_ok($$select pg_temp.op('registrar_bling',(select remessa from ids),
+  jsonb_build_object('itemId',(select kuripe from ids),'estado','lancado','conferido',true))$$,'P0001',null,'afirmação manual não confirma estoque');
+-- Uma resposta válida do provedor, ligada à tentativa, permite concluir.
+select pg_temp.op('registrar_bling',(select remessa from ids),jsonb_build_object('itemId',(select kuripe from ids),'estado','lancado',
+ 'tentativa',(select bling_tentativa from public.consignacao_itens where id=(select kuripe from ids))));
+do $$ declare e record; x jsonb; t jsonb; begin
+ for e in select id,itens from public.consignacao_eventos where consignacao_id=(select remessa from ids) and tipo='devolucao' loop
+  for x in select value from jsonb_array_elements(e.itens) loop
+   t:=pg_temp.op('reivindicar_bling',(select remessa from ids),jsonb_build_object('itemId',x->>'itemId','eventoId',e.id));
+   perform pg_temp.op('registrar_bling',(select remessa from ids),jsonb_build_object('itemId',x->>'itemId','eventoId',e.id,'tentativa',t->>'tentativa','estado','lancado'));
+  end loop;
+ end loop;
+end $$;
 
 -- 27-30. Encerrar com loja vazia e nada vendido a receber (4×12 = 48 vendidos, 50 pagos).
 select lives_ok($$select pg_temp.op('encerrar',(select remessa from ids))$$,'encerra com loja vazia e pago');

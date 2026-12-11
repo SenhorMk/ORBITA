@@ -37,6 +37,7 @@ import type {
   CausaIndeterminada,
   ContatoRemoto,
   EscritaRemota,
+  EscritaDeEstoque,
   ExclusaoRemota,
   FalhaDeOperacaoRemota,
   LeituraRemota,
@@ -1496,13 +1497,51 @@ export class BlingClient implements BlingPort {
    * Movimento relativo no depósito: 'S' tira, 'E' devolve. Usado pela
    * consignação, que não é pedido de venda — por isso não há pedido para
    * vincular, e a observação diz de qual remessa veio. Sem retry: uma resposta
-   * perdida volta como indeterminada e a pessoa confere no Bling.
+   * perdida bloqueia a remessa até existir confirmação verificável.
    */
-  async lancarMovimentoNoDeposito(id: string, depositoId: number, operacao: 'E' | 'S', quantidade: number, observacoes: string): Promise<EscritaRemota> {
+  async lancarMovimentoNoDeposito(id: string, depositoId: number, operacao: 'E' | 'S', quantidade: number, observacoes: string): Promise<EscritaDeEstoque> {
     const resposta = await this.requisicaoDeCorrecao('bling.estoque.movimento-consignacao', '/estoques', 'POST', {
       produto: { id: Number(id) }, deposito: { id: depositoId }, operacao, quantidade, observacoes,
     });
-    return resposta._tag === 'Resposta' ? this.escritaConfirmada(resposta.response) : resposta;
+    if (resposta._tag !== 'Resposta') return resposta;
+    const response = resposta.response;
+    if (!response.ok) {
+      void response.body?.cancel().catch(() => {});
+      return response.status === 404 ? { _tag: 'RemotoAusente' } : falhaPorStatus(response.status);
+    }
+    const leitor = response.body?.getReader();
+    if (!leitor) return { _tag: 'RemotoIndeterminado', causa: 'resposta_invalida' };
+    let expirou = false;
+    const temporizador = setTimeout(() => {
+      expirou = true;
+      void leitor.cancel().catch(() => {});
+    }, 5000);
+    try {
+      const partes: Uint8Array[] = [];
+      let tamanho = 0;
+      for (;;) {
+        const parte = await leitor.read();
+        if (parte.done) break;
+        tamanho += parte.value.byteLength;
+        if (tamanho > 65536) return { _tag: 'RemotoIndeterminado', causa: 'resposta_invalida' };
+        partes.push(parte.value);
+      }
+      if (expirou) return { _tag: 'RemotoIndeterminado', causa: 'prazo_esgotado' };
+      const bytes = new Uint8Array(tamanho);
+      let posicao = 0;
+      for (const parte of partes) { bytes.set(parte, posicao); posicao += parte.byteLength; }
+      const corpo: unknown = JSON.parse(new TextDecoder().decode(bytes));
+      const criado = z.object({ data: z.object({ id: z.number().int().positive().safe() }) }).safeParse(corpo);
+      return response.status === 201 && criado.success
+        ? { _tag: 'EscritaAceita', lancamentoId: String(criado.data.data.id) }
+        : { _tag: 'RemotoIndeterminado', causa: 'resposta_invalida' };
+    } catch {
+      return { _tag: 'RemotoIndeterminado', causa: expirou ? 'prazo_esgotado' : 'resposta_invalida' };
+    } finally {
+      clearTimeout(temporizador);
+      await leitor.cancel().catch(() => {});
+      leitor.releaseLock();
+    }
   }
 
   // Deletar um pedido no Bling ERP

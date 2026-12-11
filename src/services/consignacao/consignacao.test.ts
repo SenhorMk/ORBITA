@@ -1,9 +1,9 @@
 import { describe, expect, it, vi } from 'vitest';
 
-import type { EscritaRemota } from '@/lib/integrations/bling/operacaoRemotaContract';
+import type { EscritaDeEstoque } from '@/lib/integrations/bling/operacaoRemotaContract';
 import type { VerifiedOrganizationScope } from '@/lib/verifiedOrganizationScope';
 
-import { criarRemessa, operarRemessa, type PortasDaConsignacao } from './consignacao';
+import { criarRemessa, operarRemessa, operacaoDaRemessaSchema, type PortasDaConsignacao } from './consignacao';
 
 const scope = { organizationId: 'org', actorId: 'ator', role: 'member' } as unknown as VerifiedOrganizationScope;
 const REMESSA = '11111111-1111-4111-8111-111111111111';
@@ -13,6 +13,7 @@ const EVENTO = '44444444-4444-4444-8444-444444444444';
 
 function portas(sobrescrever: Partial<PortasDaConsignacao> = {}) {
   const rpc = vi.fn<PortasDaConsignacao['rpc']>(async (_s, operacao, _id, dados) => {
+    if (operacao === 'verificar_bling') return { _tag: 'ok', valor: { pendencias: 0, indeterminados: 0 } };
     if (operacao === 'reivindicar_bling') {
       const item = dados as { itemId: string; eventoId: string | null; depositoId: number | null };
       if (!item.depositoId) return { _tag: 'ok', valor: { semDeposito: true } };
@@ -30,7 +31,7 @@ function portas(sobrescrever: Partial<PortasDaConsignacao> = {}) {
     }
     return { _tag: 'ok', valor: null };
   });
-  const lancar = vi.fn<PortasDaConsignacao['lancar']>(async (): Promise<EscritaRemota> => ({ _tag: 'EscritaAceita' }));
+  const lancar = vi.fn<PortasDaConsignacao['lancar']>(async (): Promise<EscritaDeEstoque> => ({ _tag: 'EscritaAceita', lancamentoId: '777' }));
   const base: PortasDaConsignacao = {
     rpc,
     lancar,
@@ -42,6 +43,7 @@ function portas(sobrescrever: Partial<PortasDaConsignacao> = {}) {
 }
 
 const nova = {
+  chave: REMESSA,
   clienteId: '55555555-5555-4555-8555-555555555555',
   itens: [{ produtoId: '66666666-6666-4666-8666-666666666666', quantidade: 6, precoUnitario: 12 }],
 };
@@ -56,24 +58,23 @@ describe('criarRemessa', () => {
     expect(rpc).toHaveBeenCalledWith(scope, 'registrar_bling', REMESSA, expect.objectContaining({ itemId: ITEM_A, eventoId: null, estado: 'lancado', tentativa: EVENTO }));
   });
 
-  it('resposta perdida do Bling vira indeterminado, recusa vira falhou — nada é repetido sozinho', async () => {
+  it('resposta perdida do Bling bloqueia a operação e interrompe o lote', async () => {
     const lancar = vi.fn<PortasDaConsignacao['lancar']>()
       .mockResolvedValueOnce({ _tag: 'RemotoIndeterminado', causa: 'prazo_esgotado' })
       .mockResolvedValueOnce({ _tag: 'RemotoRecusou', status: 400 });
     const { portas: p, rpc } = portas({ lancar });
     const desfecho = await criarRemessa(p, scope, nova);
 
-    expect(desfecho).toMatchObject({ bling: { lancados: 0, indeterminados: 1, falhas: 1 } });
-    expect(lancar).toHaveBeenCalledTimes(2);
+    expect(desfecho).toMatchObject({ _tag: 'integracao_bloqueada', bling: { lancados: 0, indeterminados: 1, falhas: 0 } });
+    expect(lancar).toHaveBeenCalledTimes(1);
     expect(rpc).toHaveBeenCalledWith(scope, 'registrar_bling', REMESSA, expect.objectContaining({ itemId: ITEM_A, eventoId: null, estado: 'indeterminado' }));
-    expect(rpc).toHaveBeenCalledWith(scope, 'registrar_bling', REMESSA, expect.objectContaining({ itemId: ITEM_B, eventoId: null, estado: 'falhou' }));
   });
 
-  it('com mais de um depósito no Bling não escolhe sozinho: tudo fica pendente', async () => {
+  it('com mais de um depósito no Bling retorna erro antes de criar a remessa', async () => {
     const { portas: p, lancar } = portas({ deposito: async () => null });
     const desfecho = await criarRemessa(p, scope, nova);
 
-    expect(desfecho).toMatchObject({ bling: { semDeposito: true, lancados: 0 } });
+    expect(desfecho).toMatchObject({ _tag: 'recusado', status: 409 });
     expect(lancar).not.toHaveBeenCalled();
   });
 
@@ -104,12 +105,9 @@ describe('operarRemessa', () => {
     expect(rpc).toHaveBeenCalledWith(scope, 'registrar_bling', REMESSA, expect.objectContaining({ itemId: ITEM_A, eventoId: EVENTO, estado: 'lancado' }));
   });
 
-  it('conferência de lançamento indeterminado: "não entrou" volta a ser reenviável', async () => {
-    const { portas: p, rpc, lancar } = portas();
-    await operarRemessa(p, scope, REMESSA, { operacao: 'conferir_bling', itemId: ITEM_B, eventoId: null, entrou: false });
-
-    expect(rpc).toHaveBeenCalledWith(scope, 'registrar_bling', REMESSA, { itemId: ITEM_B, eventoId: null, estado: 'falhou', conferido: true });
-    expect(lancar).not.toHaveBeenCalled();
+  it('não aceita afirmação manual sobre entrada ou depósito do Bling', () => {
+    expect(operacaoDaRemessaSchema.safeParse({ operacao: 'conferir_bling', itemId: ITEM_B, eventoId: null, entrou: true }).success).toBe(false);
+    expect(operacaoDaRemessaSchema.safeParse({ operacao: 'confirmar_deposito', itemId: ITEM_B }).success).toBe(false);
   });
 
   it('reenviar só lança o que está pendente ou falhou', async () => {

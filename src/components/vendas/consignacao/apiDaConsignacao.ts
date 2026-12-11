@@ -18,7 +18,7 @@ export interface ResumoDoBlingNaTela {
 
 export type RespostaDaConsignacao =
   | { readonly ok: true; readonly id?: string; readonly numero?: number; readonly bling?: ResumoDoBlingNaTela }
-  | { readonly ok: false; readonly erro: string };
+  | { readonly ok: false; readonly erro: string; readonly id?: string; readonly integracaoBloqueada?: boolean; readonly dadosSalvos?: boolean };
 
 export const brl = (valor: number) => new Intl.NumberFormat('pt-BR', { style: 'currency', currency: 'BRL' }).format(valor);
 
@@ -33,11 +33,11 @@ export function diaCurto(data: string | null): string {
 export function avisoDoBling(bling: ResumoDoBlingNaTela | undefined): string | null {
   if (!bling) return null;
   if (bling.semDeposito) {
-    return 'Há lançamentos sem depósito confirmado: confira o depósito original, a existência de mais de um depósito e a conexão com o Bling antes de reenviar.';
+    return 'Erro na integração: o depósito não foi confirmado. A consignação não foi concluída.';
   }
   const partes: string[] = [];
-  if (bling.indeterminados > 0) partes.push(`${bling.indeterminados} lançamento(s) sem confirmação — confira no Bling antes de reenviar`);
-  if (bling.falhas > 0) partes.push(`${bling.falhas} recusado(s) pelo Bling — dá para reenviar`);
+  if (bling.indeterminados > 0) partes.push('A integração não confirmou os lançamentos. A consignação está bloqueada.');
+  if (bling.falhas > 0) partes.push('O Bling recusou a movimentação. A consignação não foi concluída.');
   if (bling.motivos?.length) partes.push(...bling.motivos);
   return partes.length ? `Bling: ${partes.join('; ')}.` : null;
 }
@@ -52,7 +52,8 @@ export async function enviarConsignacao(caminho: string, corpo: unknown): Promis
     const json = respostaDoEnvio.safeParse(await resposta.json().catch(() => null));
     if (!json.success) return { ok: false, erro: 'A resposta não pôde ser confirmada. Atualize a lista antes de tentar de novo.' };
     if (!resposta.ok || !json.data.success) {
-      return { ok: false, erro: json.data.error ?? 'Não foi possível concluir. Recarregue e confira antes de tentar de novo.' };
+      return { ok: false, erro: json.data.error ?? 'Não foi possível concluir. Atualize a lista antes de tentar de novo.',
+        id: json.data.data?.id, integracaoBloqueada: json.data.data?.integracaoBloqueada, dadosSalvos: json.data.data?.dadosSalvos };
     }
     const dados = json.data.data ?? {};
     return {
@@ -70,6 +71,7 @@ const respostaDoEnvio = z.object({
   success: z.boolean(), error: z.string().optional(),
   data: z.object({
     id: z.string().optional(), numero: z.number().int().positive().optional(),
+    integracaoBloqueada: z.boolean().optional(), dadosSalvos: z.boolean().optional(),
     bling: z.object({ lancados: z.number().int().nonnegative(), indeterminados: z.number().int().nonnegative(),
       falhas: z.number().int().nonnegative(), semDeposito: z.boolean(), motivos: z.array(z.string().max(250)).max(100).optional() }).optional(),
   }).optional(),

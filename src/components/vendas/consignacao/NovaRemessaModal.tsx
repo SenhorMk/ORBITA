@@ -1,6 +1,6 @@
 'use client';
 
-import { useEffect, useState, useDeferredValue } from 'react';
+import { useEffect, useState, useDeferredValue, useRef } from 'react';
 import { AlertCircle, CheckCircle2, Loader2, Plus, Trash2, UserPlus, X } from 'lucide-react';
 
 import { Modal, RodapeDeModal } from '@/components/ui/modal';
@@ -216,6 +216,7 @@ interface NovaRemessaModalProps {
   readonly onAbertoChange: (aberto: boolean) => void;
   readonly onCriada: (aviso: string | null) => void;
   readonly remessa?: Remessa;
+  readonly onFalha?: (mensagem: string) => void;
 }
 
 /**
@@ -223,7 +224,8 @@ interface NovaRemessaModalProps {
  * pelo preço de atacado. O estoque sai na hora (ORBITA e Bling); o financeiro
  * só recebe quando a loja pagar.
  */
-export function NovaRemessaModal({ aberto, onAbertoChange, onCriada, remessa }: NovaRemessaModalProps) {
+export function NovaRemessaModal({ aberto, onAbertoChange, onCriada, remessa, onFalha }: NovaRemessaModalProps) {
+  const [chave, setChave] = useState(() => crypto.randomUUID());
   const [clientes, setClientes] = useState<ClienteOption[]>(remessa ? [{ ...remessa.cliente, bling_id: '' }] : []);
   const [produtos, setProdutos] = useState<ProdutoOption[]>([]);
   const [clienteId, setClienteId] = useState(remessa?.cliente.id ?? '');
@@ -241,10 +243,15 @@ export function NovaRemessaModal({ aberto, onAbertoChange, onCriada, remessa }: 
   const [prazo, setPrazo] = useState(() => remessa ? remessa.prazoAcerto ?? '' : daquiA(30));
   const [observacao, setObservacao] = useState(remessa?.observacao ?? '');
   const [erro, setErro] = useState<string | null>(null);
+  const [aviso, setAviso] = useState<string | null>(null);
+  const [bloqueada, setBloqueada] = useState(false);
+  const mensagemRef = useRef<HTMLDivElement>(null);
   const [enviando, setEnviando] = useState(false);
   const [novoContatoAberto, setNovoContatoAberto] = useState(false);
   const textoClienteAdiado = useDeferredValue(textoCliente);
   const textoProdutoAdiado = useDeferredValue(textoProduto);
+
+  useEffect(() => { if (erro || aviso) mensagemRef.current?.focus(); }, [erro, aviso]);
 
   useEffect(() => {
     if (!aberto) return;
@@ -255,7 +262,7 @@ export function NovaRemessaModal({ aberto, onAbertoChange, onCriada, remessa }: 
     }, v => {
       if (!vivo) return;
       const comEstoqueDaRemessa = v.map(p => ({ ...p,
-        estoque: (p.estoque ?? 0) + (remessa?.itens.find(i => i.produtoId === p.id)?.enviada ?? 0),
+        estoque: disponivelDoProduto(p) + (remessa?.itens.find(i => i.produtoId === p.id)?.enviada ?? 0), estoque_reservado: 0,
       }));
       setProdutos(comEstoqueDaRemessa);
       if (remessa) setItens(atuais => atuais.map(i => {
@@ -285,15 +292,24 @@ export function NovaRemessaModal({ aberto, onAbertoChange, onCriada, remessa }: 
     setItens(atuais => atuais.map(i => i.produtoId === produtoId ? { ...i, ...mudanca } : i));
 
   const limpar = () => {
-    setClienteId(''); setItens([]); setObservacao(''); setPrazo(daquiA(30)); setErro(null);
+    setClienteId(''); setItens([]); setObservacao(''); setPrazo(daquiA(30)); setErro(null); setAviso(null); setChave(crypto.randomUUID()); setBloqueada(false);
   };
 
   const enviar = async () => {
     setErro(null);
+    setAviso(null);
+    if (remessa && clienteId === remessa.cliente.id && (prazo || null) === remessa.prazoAcerto
+      && (observacao.trim() || null) === (remessa.observacao?.trim() || null)
+      && itens.length === remessa.itens.filter(i => i.enviada > 0).length
+      && itens.every(i => remessa.itens.some(original => original.produtoId === i.produtoId
+        && original.enviada === i.quantidade && original.precoUnitario === precoDe(i)))) {
+      setAviso('Nenhuma alteração para salvar.');
+      return;
+    }
     setEnviando(true);
     if (descontoPct > 0) globalThis.localStorage?.setItem(CHAVE_DESCONTO, String(descontoPct));
     const resposta = await enviarConsignacao(remessa ? `/api/consignacoes/${remessa.id}` : '/api/consignacoes', {
-      ...(remessa ? { operacao: 'editar', revisao: remessa.revisao ?? 0 } : {}),
+      ...(remessa ? { operacao: 'editar', revisao: remessa.revisao ?? 0 } : { chave }),
       clienteId,
       observacao: observacao.trim() || undefined,
       prazoAcerto: prazo || null,
@@ -302,6 +318,8 @@ export function NovaRemessaModal({ aberto, onAbertoChange, onCriada, remessa }: 
     setEnviando(false);
     if (!resposta.ok) {
       setErro(resposta.erro);
+      if (resposta.integracaoBloqueada) setBloqueada(true);
+      onFalha?.(resposta.erro);
       return;
     }
     limpar();
@@ -329,12 +347,12 @@ export function NovaRemessaModal({ aberto, onAbertoChange, onCriada, remessa }: 
       rodape={
         <RodapeDeModal
           esquerda={<span className="text-sm text-slate-400">{pecas} peça(s) · <strong className="text-white">{brl(total)}</strong> a preço de atacado</span>}
-          secundaria={<button type="button" onClick={() => onAbertoChange(false)} disabled={enviando} className="orbita-chip cursor-pointer">Cancelar</button>}
+          secundaria={<button type="button" onClick={() => onAbertoChange(false)} disabled={enviando} className="orbita-chip cursor-pointer">{bloqueada ? 'Fechar' : 'Cancelar'}</button>}
           primaria={
             <button
               type="button"
               onClick={() => { void enviar(); }}
-              disabled={enviando || invalido}
+              disabled={enviando || invalido || bloqueada}
               className="orbita-chip cursor-pointer"
               style={{ background: 'var(--accent)', borderColor: 'var(--accent)', color: 'var(--accent-fg)' }}
             >
@@ -346,11 +364,12 @@ export function NovaRemessaModal({ aberto, onAbertoChange, onCriada, remessa }: 
       }
     >
       {erro && (
-        <div className="bg-rose-500/10 text-rose-400 p-4 rounded-2xl flex items-start gap-2 text-sm border border-rose-500/20 mb-5">
+        <div ref={mensagemRef} role="alert" tabIndex={-1} className="bg-rose-500/10 text-rose-400 p-4 rounded-2xl flex items-start gap-2 text-sm border border-rose-500/20 mb-5">
           <AlertCircle className="w-5 h-5 flex-shrink-0" />
           <span className="mt-0.5">{erro}</span>
         </div>
       )}
+      {aviso && <div ref={mensagemRef} role="status" tabIndex={-1} className="text-sm text-slate-300 mb-5">{aviso}</div>}
 
       <div className="space-y-5">
         <CampoDaLoja

@@ -5,6 +5,7 @@ import type { EnvioDeCriacaoAoBling } from '../lib/integrations/bling/classifica
 import type {
   ContatoRemoto,
   EscritaRemota,
+  EscritaDeEstoque,
   ExclusaoRemota,
   FalhaDeOperacaoRemota,
   LeituraRemota,
@@ -110,7 +111,7 @@ export interface BlingPort {
   /** Saldo absoluto no depósito que constou da prévia. */
   definirSaldoNoDeposito(id: string, depositoId: number, quantidade: number): Promise<EscritaRemota>;
   /** Saída ('S') ou entrada ('E') relativa no depósito, com observação (consignação). */
-  lancarMovimentoNoDeposito(id: string, depositoId: number, operacao: 'E' | 'S', quantidade: number, observacoes: string): Promise<EscritaRemota>;
+  lancarMovimentoNoDeposito(id: string, depositoId: number, operacao: 'E' | 'S', quantidade: number, observacoes: string): Promise<EscritaDeEstoque>;
 
   // ── Contatos ───────────────────────────────────────────────────────────
   getClientes(pagina?: number, limite?: number, dataAlteracaoInicial?: string): Promise<BlingCliente[]>;

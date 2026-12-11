@@ -4,12 +4,13 @@ import { useState } from 'react';
 import { AlertTriangle, Plus, RefreshCw } from 'lucide-react';
 
 import { AbasDeVisao } from '@/components/ui/AbasDeVisao';
+import { integracaoBloqueada } from '@/lib/consignacao/resumoDaRemessa';
 
 import { brl, diaCurto, useConsignacoes, type RemessaComResumo } from './apiDaConsignacao';
 import { DrawerDaRemessa } from './DrawerDaRemessa';
 import { NovaRemessaModal } from './NovaRemessaModal';
 
-type Visao = 'abertas' | 'encerradas';
+type Visao = 'abertas' | 'bloqueadas' | 'encerradas';
 
 function Total({ rotulo, valor, ajuda }: { rotulo: string; valor: string; ajuda: string }) {
   return (
@@ -26,14 +27,17 @@ function Total({ rotulo, valor, ajuda }: { rotulo: string; valor: string; ajuda:
  */
 export function Consignacoes({ organizacaoId }: { readonly organizacaoId: string | null }) {
   const { remessas, erro, carregando, recarregar } = useConsignacoes(organizacaoId);
-  const [visao, setVisao] = useState<Visao>('abertas');
+  const [visao, setVisao] = useState<Visao | null>(null);
   const [novaAberta, setNovaAberta] = useState(false);
   const [selecionadaId, setSelecionadaId] = useState<string | null>(null);
   const [aviso, setAviso] = useState<string | null>(null);
 
   const lista = remessas ?? [];
-  const abertas = lista.filter(r => r.situacao === 'aberta');
-  const visiveis = visao === 'abertas' ? abertas : lista.filter(r => r.situacao === 'encerrada');
+  const abertas = lista.filter(r => r.situacao === 'aberta' && !integracaoBloqueada(r));
+  const bloqueadas = lista.filter(r => r.situacao === 'aberta' && integracaoBloqueada(r));
+  const encerradas = lista.filter(r => r.situacao === 'encerrada');
+  const ativa = visao ?? (abertas.length === 0 && bloqueadas.length > 0 ? 'bloqueadas' : 'abertas');
+  const visiveis = ativa === 'abertas' ? abertas : ativa === 'bloqueadas' ? bloqueadas : encerradas;
   const selecionada = lista.find(r => r.id === selecionadaId) ?? null;
   const soma = (campo: keyof RemessaComResumo['resumo']) =>
     abertas.reduce((total, r) => total + Number(r.resumo[campo]), 0);
@@ -45,9 +49,10 @@ export function Consignacoes({ organizacaoId }: { readonly organizacaoId: string
           rotulo="Remessas abertas ou encerradas"
           abas={[
             { id: 'abertas', rotulo: `Na loja (${abertas.length})` },
-            { id: 'encerradas', rotulo: `Encerradas (${lista.length - abertas.length})` },
+            { id: 'bloqueadas', rotulo: `Com erro (${bloqueadas.length})` },
+            { id: 'encerradas', rotulo: `Encerradas (${encerradas.length})` },
           ]}
-          ativa={visao}
+          ativa={ativa}
           onMudar={setVisao}
         />
         <div className="flex gap-2">
@@ -81,7 +86,7 @@ export function Consignacoes({ organizacaoId }: { readonly organizacaoId: string
           <tbody>
             {visiveis.length === 0 && (
               <tr><td colSpan={7} className="p-6 text-center" style={{ color: 'var(--txt2)' }}>
-                {remessas === null ? 'Carregando…' : visao === 'abertas' ? 'Nenhuma mercadoria em consignação agora.' : 'Nenhuma remessa encerrada.'}
+                {remessas === null ? 'Carregando…' : ativa === 'abertas' ? 'Nenhuma mercadoria em consignação agora.' : ativa === 'bloqueadas' ? 'Nenhuma consignação com erro.' : 'Nenhuma remessa encerrada.'}
               </td></tr>
             )}
             {visiveis.map(r => (
@@ -98,7 +103,7 @@ export function Consignacoes({ organizacaoId }: { readonly organizacaoId: string
                   <div className="flex flex-wrap justify-center gap-1">
                     {r.situacao === 'encerrada' && <span className="text-xs px-2 py-0.5 rounded-lg bg-white/10">Encerrada</span>}
                     {r.resumo.vencida && <span className="text-xs px-2 py-0.5 rounded-lg bg-amber-500/15 text-amber-300">Vencida</span>}
-                    {r.resumo.pendenciasNoBling > 0 && <span className="text-xs px-2 py-0.5 rounded-lg bg-amber-500/15 text-amber-300">Bling pendente</span>}
+                    {integracaoBloqueada(r) && <span className="text-xs px-2 py-0.5 rounded-lg bg-rose-500/15 text-rose-300">Erro: não concluída</span>}
                     {r.situacao === 'aberta' && !r.resumo.vencida && r.resumo.pendenciasNoBling === 0 && (
                       <span className="text-xs" style={{ color: 'var(--txt2)' }}>{r.prazoAcerto ? `até ${diaCurto(r.prazoAcerto)}` : 'aberta'}</span>
                     )}
@@ -110,11 +115,12 @@ export function Consignacoes({ organizacaoId }: { readonly organizacaoId: string
         </table>
       </div>
 
-      <NovaRemessaModal
-        aberto={novaAberta}
+      {novaAberta && <NovaRemessaModal
+        aberto
         onAbertoChange={setNovaAberta}
         onCriada={mensagem => { setAviso(mensagem); setVisao('abertas'); void recarregar(); }}
-      />
+        onFalha={mensagem => { setAviso(mensagem); setVisao('bloqueadas'); void recarregar(); }}
+      />}
       <DrawerDaRemessa key={selecionadaId ?? 'fechada'} remessa={selecionada} onFechar={() => setSelecionadaId(null)} onAlterada={recarregar} />
     </section>
   );
