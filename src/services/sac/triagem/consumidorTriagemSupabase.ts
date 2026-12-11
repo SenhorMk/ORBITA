@@ -7,6 +7,8 @@
 import type { SupabaseClient } from '@supabase/supabase-js';
 import { z } from 'zod';
 
+import { espacar, INTERVALO_DO_REAPER_MS } from '../../chatwoot/ritmoDoWorker';
+
 import type {
   ConclusaoDaTriagem,
   InicioDaTriagem,
@@ -45,11 +47,12 @@ export function criarPortaDoConsumidorTriagem(supabase: SupabaseClient, escopoAi
   readonly p_org: string; readonly p_conexao: string; readonly p_executor: string;
 }): PortaDoConsumidorTriagem {
   return {
-    async liberarLeasesVencidas() {
+    // No máximo a cada 30 s: o reaper só recupera leases vencidas (TTL de 120 s na triagem).
+    liberarLeasesVencidas: espacar(async () => {
       const { data, error } = await supabase.rpc('liberar_leases_expirados_outbox');
       if (error) throw new FilaDeTriagemIndisponivel('liberar leases');
       return Array.isArray(data) ? data.length : 0;
-    },
+    }, INTERVALO_DO_REAPER_MS, 0),
 
     async reivindicar({ workerId, limite, leaseSegundos }): Promise<readonly TriagemReivindicada[]> {
       const { data, error } = await supabase.rpc(escopoAiFirst ? 'reivindicar_triagens_ai_first' : 'reivindicar_triagens_sac', {

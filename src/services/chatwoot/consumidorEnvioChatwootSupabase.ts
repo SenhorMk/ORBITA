@@ -5,6 +5,7 @@ import { conexaoDesligada } from '../../lib/integrations/conexaoDesligada';
 import { verifyOrganizationScope } from '../../lib/verifiedOrganizationScope';
 import type { DesfechoDoDespacho } from '../outbox/desfechoDoEfeito';
 import { ChatwootAdapter } from './chatwootAdapter';
+import { espacar, INTERVALO_DO_REAPER_MS } from './ritmoDoWorker';
 import type { EnvioReivindicado, MensagemDoRecibo, PortaDoConsumidorEnvio, ResolucaoDoCanal } from './consumidorEnvioChatwoot';
 
 const ReivindicadoSchema = z.object({
@@ -52,11 +53,12 @@ function parametrosDoDesfecho(desfecho: DesfechoDoDespacho) {
  */
 export function criarPortaDoConsumidorEnvio(supabase: SupabaseClient): PortaDoConsumidorEnvio {
   return {
-    async liberarLeasesVencidas() {
+    // No máximo a cada 30 s: o reaper só recupera leases vencidas (TTL de 60 s).
+    liberarLeasesVencidas: espacar(async () => {
       const { data, error } = await supabase.rpc('liberar_leases_expirados_outbox');
       if (error) throw new Error('Falha ao liberar leases vencidas da outbox.');
       return Array.isArray(data) ? data.length : 0;
-    },
+    }, INTERVALO_DO_REAPER_MS, 0),
 
     async reivindicar({ workerId, limite, leaseSegundos, criadosDesde }) {
       const { data, error } = await supabase.rpc('reivindicar_envios_chatwoot', {
