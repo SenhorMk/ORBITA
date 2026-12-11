@@ -1,5 +1,5 @@
 import { NextResponse } from 'next/server';
-import { pedidoRepository } from '@/repositories/pedidoRepository';
+import { estatisticasDosPedidos, pedidoRepository } from '@/repositories/pedidoRepository';
 import { produtoRepository } from '@/repositories/produtoRepository';
 import { clienteRepository } from '@/repositories/clienteRepository';
 import { supabaseServer } from '@/lib/supabaseServer';
@@ -8,6 +8,12 @@ import { armazenamentoDeImagem } from '@/services/armazenamentoDeImagemEscolhido
 import { comImagemEfetiva } from '@/services/imagemEfetivaDoProduto';
 
 export const dynamic = 'force-dynamic';
+
+async function lerCategorias(organizacaoId: string) {
+  const { data, error } = await supabaseServer.from('categorias').select('*').eq('organizacao_id', organizacaoId);
+  if (error) throw error;
+  return data ?? [];
+}
 
 export async function GET(request: Request) {
   try {
@@ -28,19 +34,18 @@ export async function GET(request: Request) {
     // opção honesta.
     // É esta leitura que abastece Estoque: a foto do ORBITA, quando existe,
     // vira aqui a `imagem_url` apresentada — por URL assinada, gerada agora.
-    const produtos = await comImagemEfetiva(scope, await produtoRepository.getAll(scope), armazenamentoDeImagem);
-    // A aba "Arquivados" de Estoque: fora do catálogo, mas consultável.
-    const produtosArquivados = await comImagemEfetiva(scope, await produtoRepository.getArquivados(scope), armazenamentoDeImagem);
-    const clientes = await clienteRepository.getAll(scope);
-    const pedidos = await pedidoRepository.getAllEnriched(scope);
-    const stats = await pedidoRepository.getDashboardStats(scope);
-
-    const { data: catData, error: catErr } = await supabaseServer
-      .from('categorias')
-      .select('*')
-      .eq('organizacao_id', scope.organizationId);
-    if (catErr) throw catErr;
-    const categorias = catData ?? [];
+    // As leituras são independentes e correm juntas; qualquer falha derruba a
+    // resposta inteira, como antes. Os pedidos são lidos uma vez só e as
+    // estatísticas saem da mesma lista (plano de otimização, T05).
+    const [produtos, produtosArquivados, clientes, pedidos, categorias] = await Promise.all([
+      produtoRepository.getAll(scope).then((lista) => comImagemEfetiva(scope, lista, armazenamentoDeImagem)),
+      // A aba "Arquivados" de Estoque: fora do catálogo, mas consultável.
+      produtoRepository.getArquivados(scope).then((lista) => comImagemEfetiva(scope, lista, armazenamentoDeImagem)),
+      clienteRepository.getAll(scope),
+      pedidoRepository.getAllEnriched(scope),
+      lerCategorias(scope.organizationId),
+    ]);
+    const stats = estatisticasDosPedidos(pedidos);
 
     return NextResponse.json({
       success: true,

@@ -268,36 +268,44 @@ export class PedidoRepository {
     cancelados: number;
     atendidos: number;
   }> {
-    const pedidos = await this.getAllEnriched(scope);
-    const JANELA_MS = 30 * 24 * 60 * 60 * 1000;
-    const fim = new Date(agora.getTime());
-    const inicio = new Date(agora.getTime() - JANELA_MS);
-    const inicioAnterior = new Date(agora.getTime() - 2 * JANELA_MS);
-
-    let pendentes = 0;
-    let cancelados = 0;
-    let atendidos = 0;
-
-    for (const p of pedidos) {
-      const st = (p.status || '').toLowerCase();
-      if (st.includes('canc')) {
-        cancelados++;
-      } else if (st.includes('pend') || st.includes('aberto')) {
-        pendentes++;
-      } else if (st.includes('atend') || st.includes('fatur')) {
-        atendidos++;
-      }
-    }
-
-    return {
-      faturamento30: faturamentoNaJanela(pedidos, inicio, fim),
-      faturamento30Anterior: faturamentoNaJanela(pedidos, inicioAnterior, inicio),
-      total: pedidos.length,
-      pendentes,
-      cancelados,
-      atendidos,
-    };
+    return estatisticasDosPedidos(await this.getAllEnriched(scope), agora);
   }
+}
+
+/**
+ * As estatísticas do painel a partir dos pedidos já lidos. O `GET /api/dashboard`
+ * passa a lista que acabou de carregar: antes ele lia todos os pedidos (com
+ * cliente e NF-e embutidos) duas vezes por releitura (plano de otimização, T05).
+ */
+export function estatisticasDosPedidos(pedidos: readonly PedidoEnriquecido[], agora: Date = new Date()) {
+  const JANELA_MS = 30 * 24 * 60 * 60 * 1000;
+  const fim = new Date(agora.getTime());
+  const inicio = new Date(agora.getTime() - JANELA_MS);
+  const inicioAnterior = new Date(agora.getTime() - 2 * JANELA_MS);
+
+  let pendentes = 0;
+  let cancelados = 0;
+  let atendidos = 0;
+
+  for (const p of pedidos) {
+    const st = (p.status || '').toLowerCase();
+    if (st.includes('canc')) {
+      cancelados++;
+    } else if (st.includes('pend') || st.includes('aberto')) {
+      pendentes++;
+    } else if (st.includes('atend') || st.includes('fatur')) {
+      atendidos++;
+    }
+  }
+
+  return {
+    faturamento30: faturamentoNaJanela(pedidos, inicio, fim),
+    faturamento30Anterior: faturamentoNaJanela(pedidos, inicioAnterior, inicio),
+    total: pedidos.length,
+    pendentes,
+    cancelados,
+    atendidos,
+  };
 }
 
 export const pedidoRepository = new PedidoRepository();
