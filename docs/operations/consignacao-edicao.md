@@ -53,3 +53,4 @@ Os cinco lançamentos legados sem evidência continuam bloqueados. Não houve re
 - Contratos HTTP aprovados para 201 com ID, corpo sem ID e resposta interminável cancelada sem segundo POST.
 - Validações gerais e revisão final registradas no PR antes do merge.
 - Docker indisponível por WSL; nenhuma configuração de serviço do Windows foi alterada. Nenhum SQL remoto da 108 foi executado durante a validação local.
+- Catálogo Supabase/Linux capturado no PR #211, run 48685605755, job 149647556379, após os 983 testes finais: 15455552fa3e2bd287f8f44df81af1649daacd4613775ed8d0e7a2ec884c749f. As contagens mudam apenas pelas três colunas, duas funções, duas constraints e um índice da 108.

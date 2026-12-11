@@ -101,4 +101,3 @@ async function prepararDisputa(a, b, op, pedido) {
 
     return { confirmar, criarRemessa, esperarTrava, capturar, novoLancamento: () => proximoLancamento++ };
 }
-
