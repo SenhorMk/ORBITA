@@ -7,6 +7,7 @@
 import { createClient } from '@supabase/supabase-js';
 import { z } from 'zod';
 import { logger } from '../src/lib/observability/logger';
+import { fetchMedidoDoSupabase } from '../src/lib/observability/usoDoSupabase';
 import { CHATWOOT_TIMEOUT_MS } from '../src/services/chatwoot/chatwootAdapter';
 import { criarPortaDoConsumidorEnvio } from '../src/services/chatwoot/consumidorEnvioChatwootSupabase';
 import { criarPortaDoConsumidorInbox } from '../src/services/chatwoot/consumidorInboxChatwootSupabase';
@@ -32,7 +33,8 @@ if (!url || !chave) {
 }
 
 const { WORKER_WATCHDOG_SECONDS: limite } = SupervisaoSchema.parse(process.env);
-const supabase = createClient(url, chave, { auth: { persistSession: false, autoRefreshToken: false } });
+const supabase = createClient(url, chave, { auth: { persistSession: false, autoRefreshToken: false },
+  global: { fetch: fetchMedidoDoSupabase(`worker-${tipo}`) } });
 const inbox = tipo === 'inbox' ? lerConfiguracaoDoWorkerInbox(process.env) : null;
 const envio = tipo === 'envio' ? lerConfiguracaoDoWorkerEnvio(process.env) : null;
 // A inbox não chama provedor; o envio espera até o timeout do Chatwoot por item.

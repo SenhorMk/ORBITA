@@ -6,6 +6,7 @@ import { ChatwootAdapter } from '../src/services/chatwoot/chatwootAdapter';
 import { criarCanalAiFirst } from '../src/services/chatwoot/canalAiFirst';
 import { atendidaAteEntre, consumirAiFirstUmaVez } from '../src/services/chatwoot/workerAiFirst';
 import { criarWorkerAiFirstPorInbox } from '../src/services/chatwoot/workerAiFirstPorInbox';
+import { fetchMedidoDoSupabase } from '../src/lib/observability/usoDoSupabase';
 import { comVariacao, guardarPorTempo, proximaPausaOciosa, renovacaoEspacada } from '../src/services/chatwoot/ritmoDoWorker';
 import { lerUltimaRespostaDaConversa } from '../src/services/chatwoot/espelhoChatwootSupabase';
 import { lerUltimoEnvioConfirmadoDaConversa } from '../src/services/chatwoot/envioChatwoot';
@@ -136,7 +137,7 @@ async function iniciar() {
   }
   const c = config.valor;
   const banco = createClient(c.NEXT_PUBLIC_SUPABASE_URL, c.SUPABASE_SERVICE_ROLE_KEY,
-    { auth: { persistSession: false, autoRefreshToken: false } });
+    { auth: { persistSession: false, autoRefreshToken: false }, global: { fetch: fetchMedidoDoSupabase('bot-haux') } });
   const escopo = { p_org: ORGANIZACAO_HAUX, p_conexao: CONEXAO_HAUX, p_executor: c.CHATWOOT_AI_FIRST_EXECUTOR };
   const travaDaInbox = travaDoWhatsApp(c.HAUX_BOT_INBOXES, c.CHATWOOT_AI_FIRST_INBOX);
   if (travaDaInbox === null) {

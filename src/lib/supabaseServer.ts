@@ -1,5 +1,6 @@
 import { createClient } from '@supabase/supabase-js';
 import { readSupabaseServerConfiguration } from './runtime-config';
+import { fetchMedidoDoSupabase } from './observability/usoDoSupabase';
 
 const configuration = readSupabaseServerConfiguration({
   NODE_ENV: process.env.NODE_ENV,
@@ -18,4 +19,6 @@ export const supabaseServer = createClient(configuration.url, configuration.serv
     persistSession: false,
     autoRefreshToken: false,
   },
+  // Contagem interna de chamadas por tabela/RPC, em log a cada minuto (T14).
+  global: { fetch: fetchMedidoDoSupabase('app') },
 });
