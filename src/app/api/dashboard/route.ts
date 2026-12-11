@@ -6,6 +6,7 @@ import { supabaseServer } from '@/lib/supabaseServer';
 import { resolveVerifiedOrganizationScope } from '@/lib/requestOrganizationContext';
 import { armazenamentoDeImagem } from '@/services/armazenamentoDeImagemEscolhido';
 import { comImagemEfetiva } from '@/services/imagemEfetivaDoProduto';
+import { CACHE_DO_PAINEL, casaComIfNoneMatch, etagDoPainel, lerVersaoDoPainel } from './versaoDoPainel';
 
 export const dynamic = 'force-dynamic';
 
@@ -20,6 +21,15 @@ export async function GET(request: Request) {
     const scopeResult = await resolveVerifiedOrganizationScope(request);
     if (scopeResult._tag !== 'RequestScopeResolved') return scopeResult.response;
     const scope = scopeResult.scope;
+
+    // Versão lida ANTES dos dados: uma escrita no meio faz a próxima releitura
+    // ver outra versão e receber tudo de novo. Sem versão, segue sem ETag (T06).
+    const versao = await lerVersaoDoPainel(supabaseServer, scope.organizationId);
+    const etag = versao === null ? null : etagDoPainel(scope, versao);
+    const cabecalhos: Record<string, string> = etag ? { ETag: etag, 'Cache-Control': CACHE_DO_PAINEL } : {};
+    if (etag && casaComIfNoneMatch(request.headers.get('if-none-match'), etag)) {
+      return new NextResponse(null, { status: 304, headers: cabecalhos });
+    }
 
     // Nenhuma destas leituras é embrulhada em try/catch que devolve vazio.
     //
@@ -66,7 +76,7 @@ export async function GET(request: Request) {
           atendidos: stats.atendidos || 0,
         }
       }
-    });
+    }, { headers: cabecalhos });
   } catch (error: unknown) {
     console.error('Erro ao ler dados do painel:', error);
     const errMsg = error instanceof Error ? error.message : 'Erro ao carregar dados do dashboard';

@@ -172,7 +172,8 @@ schema_paths = [
   "../database/105_consignacao.sql",
   "../database/106_configuracao_do_assistente.sql",
   "../database/107_edicao_da_consignacao.sql",
-  "../database/108_consignacao_falha_fechada.sql"
+  "../database/108_consignacao_falha_fechada.sql",
+  "../database/109_versao_do_painel.sql"
 ]
 
 [db.seed]
