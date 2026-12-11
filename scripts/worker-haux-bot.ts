@@ -6,7 +6,7 @@ import { ChatwootAdapter } from '../src/services/chatwoot/chatwootAdapter';
 import { criarCanalAiFirst } from '../src/services/chatwoot/canalAiFirst';
 import { atendidaAteEntre, consumirAiFirstUmaVez } from '../src/services/chatwoot/workerAiFirst';
 import { criarWorkerAiFirstPorInbox } from '../src/services/chatwoot/workerAiFirstPorInbox';
-import { guardarPorTempo, proximaPausaOciosa } from '../src/services/chatwoot/ritmoDoWorker';
+import { comVariacao, guardarPorTempo, proximaPausaOciosa, renovacaoEspacada } from '../src/services/chatwoot/ritmoDoWorker';
 import { lerUltimaRespostaDaConversa } from '../src/services/chatwoot/espelhoChatwootSupabase';
 import { lerUltimoEnvioConfirmadoDaConversa } from '../src/services/chatwoot/envioChatwoot';
 import { lerModoDoAtendimento, lerUltimaDevolucaoDaConversa } from '../src/services/chatwoot/controleAtendimento';
@@ -152,11 +152,13 @@ async function iniciar() {
   });
   const inboxes = c.HAUX_BOT_INBOXES?.split(',').map(Number);
   if (inboxes && !inboxes.includes(c.CHATWOOT_AI_FIRST_INBOX)) throw new Error('Inbox principal ausente.');
-  const porInbox = inboxes ? criarWorkerAiFirstPorInbox({ escopo, banco,
+  // Renovação do runtime espaçada enquanto segue pronto; as RPCs conferem ativo/pronto_ate.
+  const bancoEspacado = renovacaoEspacada(banco);
+  const porInbox = inboxes ? criarWorkerAiFirstPorInbox({ escopo, banco: bancoEspacado,
     canais: new Map(inboxes.map(inbox => [inbox, criarCanal(inbox)])),
   }) : null;
   const canal = porInbox?.canal ?? criarCanal(c.CHATWOOT_AI_FIRST_INBOX);
-  const bancoDoWorker = porInbox?.banco ?? banco;
+  const bancoDoWorker = porInbox?.banco ?? bancoEspacado;
   const parada = new AbortController();
   const rota = criarRotaHaux(c, parada.signal);
   const resposta = criarRespostaDaAba(lerAssistente, respostaLegada(banco, rota, parada.signal), criarLeitorDeProdutos(banco), parada.signal);
@@ -202,7 +204,7 @@ async function iniciar() {
       }
       // Sem trabalho, a pausa cresce de 2 s até 10 s; com trabalho, volta ao início.
       pausaOciosa = houveTrabalho ? null : proximaPausaOciosa(pausaOciosa);
-      await esperar(pausaOciosa ?? 100, undefined, { signal: parada.signal }).catch(() => undefined);
+      await esperar(pausaOciosa === null ? 100 : comVariacao(pausaOciosa), undefined, { signal: parada.signal }).catch(() => undefined);
     }
   } finally {
     await bancoDoWorker.rpc('renovar_worker_ai_first', { ...escopo, p_pronto: false });
