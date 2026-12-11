@@ -52,6 +52,25 @@ afterAll(async () => {
 });
 
 describe('caminho e corpo enviados ao Bling', () => {
+  it('movimento de consignação confirma o ID criado pela resposta oficial 201', async () => {
+    fake.programar({ status: 201, body: JSON.stringify({ data: { id: 777 } }) });
+    expect(await adapter().lancarMovimentoNoDeposito('123', 7, 'E', 2, 'Ajuste da remessa'))
+      .toEqual({ _tag: 'EscritaAceita', lancamentoId: '777' });
+    expect(JSON.parse(fake.recebidas.at(-1)!.body)).toEqual({ produto: { id: 123 }, deposito: { id: 7 }, operacao: 'E', quantidade: 2, observacoes: 'Ajuste da remessa' });
+  });
+  it('movimento sem ID válido não é confirmado nem repetido', async () => {
+    fake.programar({ status: 201, body: '{}' });
+    expect(await adapter().lancarMovimentoNoDeposito('123', 7, 'S', 2, 'Remessa'))
+      .toMatchObject({ _tag: 'RemotoIndeterminado', causa: 'resposta_invalida' });
+    expect(fake.recebidas).toHaveLength(1);
+  });
+  it('movimento cujo corpo 201 não termina é cancelado sem novo POST', async () => {
+    fake.programar({ status: 201, body: '{"data":', corpoInterminavel: true });
+    expect(await adapter().lancarMovimentoNoDeposito('123', 7, 'S', 2, 'Remessa'))
+      .toEqual({ _tag: 'RemotoIndeterminado', causa: 'prazo_esgotado' });
+    await fake.aguardarAborto(0);
+    expect(fake.recebidas).toHaveLength(1);
+  });
   it('encerra e cancela uma leitura administrativa cujo corpo nunca termina', async () => {
     fake.programar({ status: 200, body: '{"data":', corpoInterminavel: true });
     expect(await adapter().consultarProdutoAdministrativo('123')).toMatchObject({ _tag: 'RemotoIndeterminado' });

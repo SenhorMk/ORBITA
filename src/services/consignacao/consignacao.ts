@@ -10,13 +10,13 @@
  */
 import { z } from 'zod';
 
-import type { EscritaRemota } from '@/lib/integrations/bling/operacaoRemotaContract';
+import type { EscritaRemota, EscritaDeEstoque } from '@/lib/integrations/bling/operacaoRemotaContract';
 import type { VerifiedOrganizationScope } from '@/lib/verifiedOrganizationScope';
 
 const uuid = z.string().uuid();
 const data = z.string().regex(/^\d{4}-\d{2}-\d{2}$/u);
 
-export const novaRemessaSchema = z.object({
+const dadosDaRemessaSchema = z.object({
   clienteId: uuid,
   observacao: z.string().trim().max(500).optional(),
   prazoAcerto: data.nullish(),
@@ -26,9 +26,10 @@ export const novaRemessaSchema = z.object({
     precoUnitario: z.number().nonnegative().max(1000000),
   })).min(1).max(100),
 });
+export const novaRemessaSchema = dadosDaRemessaSchema.extend({ chave: uuid });
 
 export const operacaoDaRemessaSchema = z.discriminatedUnion('operacao', [
-  novaRemessaSchema.extend({ operacao: z.literal('editar'), revisao: z.number().int().nonnegative() }),
+  dadosDaRemessaSchema.extend({ operacao: z.literal('editar'), revisao: z.number().int().nonnegative() }),
   z.object({
     operacao: z.literal('pagamento'),
     valor: z.number().positive().max(10000000),
@@ -44,9 +45,6 @@ export const operacaoDaRemessaSchema = z.discriminatedUnion('operacao', [
   }),
   z.object({ operacao: z.literal('encerrar'), observacao: z.string().trim().max(500).optional() }),
   z.object({ operacao: z.literal('reenviar_bling') }),
-  z.object({ operacao: z.literal('confirmar_deposito'), itemId: uuid }),
-  /** A pessoa conferiu no Bling um lançamento indeterminado: entrou ou não. */
-  z.object({ operacao: z.literal('conferir_bling'), itemId: uuid, eventoId: uuid.nullable(), entrou: z.boolean() }),
 ]);
 
 export type NovaRemessa = z.infer<typeof novaRemessaSchema>;
@@ -70,7 +68,7 @@ export interface PortasDaConsignacao {
   rpc(scope: VerifiedOrganizationScope, operacao: string, consignacaoId: string | null, dados: unknown): Promise<ResultadoDaRpc>;
   /** Depósito único ativo do Bling; null = há mais de um (não escolhemos por conta própria). */
   deposito(): Promise<{ readonly id: number } | null | 'indisponivel'>;
-  lancar(blingId: string, depositoId: number, operacao: 'E' | 'S', quantidade: number, observacoes: string): Promise<EscritaRemota>;
+  lancar(blingId: string, depositoId: number, operacao: 'E' | 'S', quantidade: number, observacoes: string): Promise<EscritaDeEstoque>;
   pendentes(scope: VerifiedOrganizationScope, consignacaoId: string): Promise<{ readonly numero: number; readonly lancamentos: readonly LancamentoPendente[] } | null>;
 }
 
@@ -86,6 +84,7 @@ export interface ResumoDoBling {
 export type DesfechoDaConsignacao =
   | { readonly _tag: 'ok'; readonly id: string; readonly numero?: number; readonly bling?: ResumoDoBling }
   | { readonly _tag: 'recusado'; readonly status: 400 | 404 | 409; readonly mensagem: string }
+  | { readonly _tag: 'integracao_bloqueada'; readonly id: string; readonly mensagem: string; readonly bling?: ResumoDoBling; readonly dadosSalvos?: boolean }
   | { readonly _tag: 'indisponivel' };
 
 const criada = z.object({
@@ -144,11 +143,11 @@ async function lancarNoBling(
     const reserva = await portas.rpc(scope, 'reivindicar_bling', consignacaoId, {
       itemId: item.itemId, eventoId: item.eventoId, depositoId: deposito && deposito !== 'indisponivel' ? deposito.id : null,
     });
-    if (reserva._tag !== 'ok') { resumo.indeterminados += 1; continue; }
+    if (reserva._tag !== 'ok') { resumo.indeterminados += 1; break; }
     if (reserva.valor === null) continue;
-    if (z.object({ semDeposito: z.literal(true) }).safeParse(reserva.valor).success) { resumo.semDeposito = true; continue; }
+    if (z.object({ semDeposito: z.literal(true) }).safeParse(reserva.valor).success) { resumo.semDeposito = true; break; }
     const tentativa = tentativaDeLancamento.safeParse(reserva.valor);
-    if (!tentativa.success) { resumo.indeterminados += 1; continue; }
+    if (!tentativa.success) { resumo.indeterminados += 1; break; }
     const { operacao, quantidade, blingId, tentativa: token, depositoId } = tentativa.data;
     const observacoes = item.eventoId === null
       ? `ORBITA: remessa em consignação nº ${numero}`
@@ -158,26 +157,51 @@ async function lancarNoBling(
     const motivo = motivoDaFalha(escrita);
     const registro = await portas.rpc(scope, 'registrar_bling', consignacaoId, {
       itemId: item.itemId, eventoId: item.eventoId, estado, tentativa: token, motivo,
+      lancamentoId: escrita._tag === 'EscritaAceita' ? escrita.lancamentoId : undefined,
     });
     // A reserva permanece indeterminada se o registro se perder. Não oferecer
     // reenvio como se fosse uma recusa comprovada.
-    if (registro._tag !== 'ok') { resumo.indeterminados += 1; continue; }
+    if (registro._tag !== 'ok') { resumo.indeterminados += 1; break; }
     if (estado === 'lancado') resumo.lancados += 1;
     else if (estado === 'indeterminado') resumo.indeterminados += 1;
     else resumo.falhas += 1;
     if (motivo) motivos.add(motivo);
+    if (estado !== 'lancado') break;
   }
   return motivos.size ? { ...resumo, motivos: [...motivos] } : resumo;
 }
 
+const estadoDaIntegracaoSchema = z.object({ pendencias: z.number().int().nonnegative(), indeterminados: z.number().int().nonnegative() });
+const ERRO_DA_INTEGRACAO = 'Erro na integração com o Bling. A consignação não foi concluída e está bloqueada para evitar lançamentos duplicados.';
+
+async function estadoDaIntegracao(portas: PortasDaConsignacao, scope: VerifiedOrganizationScope, id: string) {
+  const resultado = await portas.rpc(scope, 'verificar_bling', id, {});
+  if (resultado._tag !== 'ok') return null;
+  const estado = estadoDaIntegracaoSchema.safeParse(resultado.valor);
+  return estado.success ? estado.data : null;
+}
+
+async function concluirIntegracao(portas: PortasDaConsignacao, scope: VerifiedOrganizationScope, id: string, bling: ResumoDoBling): Promise<DesfechoDaConsignacao> {
+  const estado = await estadoDaIntegracao(portas, scope, id);
+  if (!estado || estado.pendencias > 0 || bling.falhas > 0 || bling.indeterminados > 0 || bling.semDeposito) {
+    return { _tag: 'integracao_bloqueada', id, mensagem: [ERRO_DA_INTEGRACAO, ...(bling.motivos ?? [])].join(' '), bling };
+  }
+  return { _tag: 'ok', id, bling };
+}
+
 export async function criarRemessa(portas: PortasDaConsignacao, scope: VerifiedOrganizationScope, pedido: NovaRemessa): Promise<DesfechoDaConsignacao> {
+  const deposito = await portas.deposito();
+  if (!deposito || deposito === 'indisponivel') return { _tag: 'recusado', status: 409, mensagem: 'Não foi possível confirmar o depósito no Bling. Nenhuma nova consignação foi concluída.' };
   const resultado = await portas.rpc(scope, 'criar', null, pedido);
   if (resultado._tag !== 'ok') return resultado;
   const remessa = criada.safeParse(resultado.valor);
   if (!remessa.success) return { _tag: 'indisponivel' };
   const { id, numero, itens } = remessa.data;
+  const estado = await estadoDaIntegracao(portas, scope, id);
+  if (!estado || estado.indeterminados > 0) return { _tag: 'integracao_bloqueada', id, mensagem: ERRO_DA_INTEGRACAO };
   const bling = await lancarNoBling(portas, scope, id, numero, itens.map(i => ({ ...i, eventoId: null })));
-  return { _tag: 'ok', id, numero, bling };
+  const concluida = await concluirIntegracao(portas, scope, id, bling);
+  return concluida._tag === 'ok' ? { ...concluida, numero } : concluida;
 }
 
 export async function operarRemessa(
@@ -186,24 +210,13 @@ export async function operarRemessa(
   consignacaoId: string,
   pedido: OperacaoDaRemessa,
 ): Promise<DesfechoDaConsignacao> {
-  if (pedido.operacao === 'confirmar_deposito') {
-    const deposito = await portas.deposito();
-    if (!deposito || deposito === 'indisponivel') return { _tag: 'recusado', status: 409, mensagem: 'Não foi possível identificar um único depósito ativo. Confira a integração com o Bling.' };
-    const resultado = await portas.rpc(scope, 'confirmar_deposito', consignacaoId, { itemId: pedido.itemId, depositoId: deposito.id });
-    return resultado._tag === 'ok' ? { _tag: 'ok', id: consignacaoId } : resultado;
-  }
   if (pedido.operacao === 'reenviar_bling') {
+    const estado = await estadoDaIntegracao(portas, scope, consignacaoId);
+    if (!estado || estado.indeterminados > 0) return { _tag: 'integracao_bloqueada', id: consignacaoId, mensagem: ERRO_DA_INTEGRACAO };
     const pendentes = await portas.pendentes(scope, consignacaoId);
     if (pendentes === null) return { _tag: 'recusado', status: 404, mensagem: 'Remessa não encontrada.' };
     const bling = await lancarNoBling(portas, scope, consignacaoId, pendentes.numero, pendentes.lancamentos);
-    return { _tag: 'ok', id: consignacaoId, bling };
-  }
-
-  if (pedido.operacao === 'conferir_bling') {
-    const resultado = await portas.rpc(scope, 'registrar_bling', consignacaoId, {
-      itemId: pedido.itemId, eventoId: pedido.eventoId, estado: pedido.entrou ? 'lancado' : 'falhou', conferido: true,
-    });
-    return resultado._tag === 'ok' ? { _tag: 'ok', id: consignacaoId } : resultado;
+    return concluirIntegracao(portas, scope, consignacaoId, bling);
   }
 
   const { operacao, ...dados } = pedido;
@@ -213,7 +226,9 @@ export async function operarRemessa(
     const edicao = editada.safeParse(resultado.valor);
     if (!edicao.success) return { _tag: 'indisponivel' };
     const bling = await lancarNoBling(portas, scope, consignacaoId, edicao.data.numero, edicao.data.itens);
-    return { _tag: 'ok', id: consignacaoId, bling };
+    const conclusao = await concluirIntegracao(portas, scope, consignacaoId, bling);
+    return conclusao._tag === 'integracao_bloqueada'
+      ? { ...conclusao, dadosSalvos: true, mensagem: `Dados da edição salvos. ${conclusao.mensagem}` } : conclusao;
   }
   if (operacao !== 'devolucao') return { _tag: 'ok', id: consignacaoId };
 
@@ -222,5 +237,5 @@ export async function operarRemessa(
   const pendentes = await portas.pendentes(scope, consignacaoId);
   const bling = await lancarNoBling(portas, scope, consignacaoId, pendentes?.numero ?? 0,
     devolucao.data.itens.map(i => ({ ...i, eventoId: devolucao.data.eventoId })));
-  return { _tag: 'ok', id: consignacaoId, bling };
+  return concluirIntegracao(portas, scope, consignacaoId, bling);
 }

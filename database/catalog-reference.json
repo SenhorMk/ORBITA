@@ -1,13 +1,13 @@
 {
   "version": 1,
-  "fingerprint": "8a5c51767f6e2de86361001ad9ba234572a80d574ca585d41ca6c28e79eedb73",
+  "fingerprint": "15455552fa3e2bd287f8f44df81af1649daacd4613775ed8d0e7a2ec884c749f",
   "counts": {
     "relations": 96,
-    "columns": 958,
+    "columns": 961,
     "policies": 76,
-    "functions": 243,
-    "constraints": 535,
-    "indexes": 328,
+    "functions": 245,
+    "constraints": 537,
+    "indexes": 329,
     "triggers": 93
   }
 }

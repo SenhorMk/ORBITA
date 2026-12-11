@@ -62,6 +62,11 @@ export interface ResumoDaRemessa {
 
 const centavos = (valor: number) => Math.round(valor * 100) / 100;
 
+export function integracaoBloqueada(remessa: Remessa): boolean {
+  return remessa.itens.some(i => i.enviada > 0 && i.blingSaida !== 'lancado')
+    || remessa.eventos.some(e => (e.tipo === 'devolucao' || e.tipo === 'edicao') && e.itens.some(i => i.bling !== 'lancado'));
+}
+
 export function podeEditarRemessa(remessa: Remessa): boolean {
   return remessa.situacao === 'aberta' && !remessa.eventos.some(e => e.tipo === 'pagamento');
 }

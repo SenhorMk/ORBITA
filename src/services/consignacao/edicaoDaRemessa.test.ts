@@ -24,11 +24,12 @@ describe('edição da remessa', () => {
   });
 
   it('lança apenas a diferença devolvida pela edição, após reservar a tentativa', async () => {
-    const lancar = vi.fn<PortasDaConsignacao['lancar']>(async () => ({ _tag: 'EscritaAceita' }));
+    const lancar = vi.fn<PortasDaConsignacao['lancar']>(async () => ({ _tag: 'EscritaAceita', lancamentoId: '777' }));
     const operacoes: string[] = [];
     const portas: PortasDaConsignacao = {
       async rpc(_scope, operacao) {
         operacoes.push(operacao);
+        if (operacao === 'verificar_bling') return { _tag: 'ok', valor: { pendencias: 0, indeterminados: 0 } };
         if (operacao === 'editar') return { _tag: 'ok', valor: { numero: 1, itens: [{ itemId: id, eventoId: id, blingId: '901', quantidade: 2 }] } };
         if (operacao === 'reivindicar_bling') return { _tag: 'ok', valor: { tentativa: id, blingId: '901', quantidade: 2, operacao: 'E', depositoId: 5 } };
         return { _tag: 'ok', valor: null };
@@ -38,7 +39,7 @@ describe('edição da remessa', () => {
     const pedido = operacaoDaRemessaSchema.parse({ operacao: 'editar', revisao: 0, clienteId: id, itens: [{ produtoId: id, quantidade: 4, precoUnitario: 15 }] });
     expect(await operarRemessa(portas, scope, id, pedido)).toMatchObject({ _tag: 'ok', bling: { lancados: 1 } });
     expect(lancar).toHaveBeenCalledWith('901', 5, 'E', 2, 'ORBITA: ajuste da consignação nº 1');
-    expect(operacoes).toEqual(['editar', 'reivindicar_bling', 'registrar_bling']);
+    expect(operacoes).toEqual(['editar', 'reivindicar_bling', 'registrar_bling', 'verificar_bling']);
   });
 
   it('não repete uma tentativa já reivindicada por outro envio', async () => {
@@ -56,6 +57,7 @@ describe('edição da remessa', () => {
     const registros: unknown[] = [];
     const portas: PortasDaConsignacao = {
       async rpc(_scope, operacao, _id, dados) {
+        if (operacao === 'verificar_bling') return { _tag: 'ok', valor: { pendencias: 0, indeterminados: 0 } };
         if (operacao === 'reivindicar_bling') return { _tag: 'ok', valor: { tentativa: id, blingId: '901', quantidade: 3, operacao: 'S', depositoId: 5 } };
         registros.push(dados);
         return { _tag: 'ok', valor: null };
@@ -65,7 +67,7 @@ describe('edição da remessa', () => {
       pendentes: async () => ({ numero: 1, lancamentos: [{ itemId: id, eventoId: null, blingId: '901', quantidade: 3 }] }),
     };
     const resultado = await operarRemessa(portas, scope, id, { operacao: 'reenviar_bling' });
-    expect(resultado).toMatchObject({ _tag: 'ok', bling: { falhas: 1, motivos: ['O Bling não autorizou movimentar estoque. Confira as permissões da integração.'] } });
+    expect(resultado).toMatchObject({ _tag: 'integracao_bloqueada', bling: { falhas: 1, motivos: ['O Bling não autorizou movimentar estoque. Confira as permissões da integração.'] } });
     expect(registros).toContainEqual(expect.objectContaining({ estado: 'falhou', tentativa: id,
       motivo: 'O Bling não autorizou movimentar estoque. Confira as permissões da integração.' }));
   });
@@ -73,13 +75,14 @@ describe('edição da remessa', () => {
   it('resultado aceito cujo registro falhou permanece indeterminado para a tela', async () => {
     const portas: PortasDaConsignacao = {
       async rpc(_scope, operacao) {
+        if (operacao === 'verificar_bling') return { _tag: 'ok', valor: { pendencias: 0, indeterminados: 0 } };
         if (operacao === 'reivindicar_bling') return { _tag: 'ok', valor: { tentativa: id, blingId: '901', quantidade: 3, operacao: 'S', depositoId: 5 } };
         return { _tag: 'indisponivel' };
       },
-      deposito: async () => ({ id: 5 }), lancar: async () => ({ _tag: 'EscritaAceita' }),
+      deposito: async () => ({ id: 5 }), lancar: async () => ({ _tag: 'EscritaAceita', lancamentoId: '777' }),
       pendentes: async () => ({ numero: 1, lancamentos: [{ itemId: id, eventoId: null, blingId: '901', quantidade: 3 }] }),
     };
     expect(await operarRemessa(portas, scope, id, { operacao: 'reenviar_bling' }))
-      .toMatchObject({ _tag: 'ok', bling: { indeterminados: 1, falhas: 0, lancados: 0 } });
+      .toMatchObject({ _tag: 'integracao_bloqueada', bling: { indeterminados: 1, falhas: 0, lancados: 0 } });
   });
 });

@@ -550,6 +550,11 @@
       "order": 110,
       "path": "../database/107_edicao_da_consignacao.sql",
       "sha256": "e1df62a24eda20d71fd947c25729a059c21baf9286649f9fcfc4a55c933fd5c8"
+    },
+    {
+      "order": 111,
+      "path": "../database/108_consignacao_falha_fechada.sql",
+      "sha256": "41839fabf4fa5948879bd0c09d4f541ba5b067461e66bcd03122eaa310371348"
     }
   ],
   "references": [

@@ -64,6 +64,11 @@ export type EscritaRemota =
   | { readonly _tag: 'RemotoAusente' }
   | FalhaDeOperacaoRemota;
 
+/** Estoque criado: exige o ID do lançamento na resposta oficial 201. */
+export type EscritaDeEstoque =
+  | { readonly _tag: 'EscritaAceita'; readonly lancamentoId: string }
+  | Exclude<EscritaRemota, { readonly _tag: 'EscritaAceita' }>;
+
 /**
  * Produto lido por id: só o que a exclusão confirmada, a sincronização da
  * foto e o arquivamento precisam. `imagens` conta internas + externas — o

@@ -161,7 +161,7 @@ export class BlingFake {
           }
           res.end(resposta.body);
         };
-        if (resposta.atrasoMs) {
+        if (resposta.atrasoMs || resposta.corpoInterminavel) {
           const timer = setTimeout(responder, resposta.atrasoMs);
           // O cliente que desiste fecha o socket; sem isto o servidor ficaria
           // segurando o processo de teste ate o timer disparar.
@@ -170,7 +170,7 @@ export class BlingFake {
             // Fechou antes da resposta: o cliente abortou. E a unica prova, do
             // lado do servidor, de que o `signal` chegou aquele `fetch` — o
             // teto externo sozinho devolveria o controle sem soltar o socket.
-            if (!respondida) {
+            if (!respondida || resposta.corpoInterminavel) {
               this.abortadas.push(indice);
               const esperas = this.aguardando.get(indice) ?? [];
               this.aguardando.delete(indice);
