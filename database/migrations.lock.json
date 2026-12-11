@@ -555,6 +555,11 @@
       "order": 111,
       "path": "../database/108_consignacao_falha_fechada.sql",
       "sha256": "41839fabf4fa5948879bd0c09d4f541ba5b067461e66bcd03122eaa310371348"
+    },
+    {
+      "order": 112,
+      "path": "../database/109_versao_do_painel.sql",
+      "sha256": "f210fe0b84659dbdd4af218517e626d656955da852c82a730b249af656916c25"
     }
   ],
   "references": [
