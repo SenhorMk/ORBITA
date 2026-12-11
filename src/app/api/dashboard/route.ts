@@ -38,9 +38,9 @@ export async function GET(request: Request) {
     // resposta inteira, como antes. Os pedidos são lidos uma vez só e as
     // estatísticas saem da mesma lista (plano de otimização, T05).
     const [produtos, produtosArquivados, clientes, pedidos, categorias] = await Promise.all([
-      produtoRepository.getAll(scope).then((lista) => comImagemEfetiva(scope, lista, armazenamentoDeImagem)),
+      (async () => comImagemEfetiva(scope, await produtoRepository.getAll(scope), armazenamentoDeImagem))(),
       // A aba "Arquivados" de Estoque: fora do catálogo, mas consultável.
-      produtoRepository.getArquivados(scope).then((lista) => comImagemEfetiva(scope, lista, armazenamentoDeImagem)),
+      (async () => comImagemEfetiva(scope, await produtoRepository.getArquivados(scope), armazenamentoDeImagem))(),
       clienteRepository.getAll(scope),
       pedidoRepository.getAllEnriched(scope),
       lerCategorias(scope.organizationId),
